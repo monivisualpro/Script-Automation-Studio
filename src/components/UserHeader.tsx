@@ -102,8 +102,8 @@ export const UserHeader: React.FC = () => {
           style={activeWorkspace === "chat" ? { backgroundColor: theme.secondaryAccentColor } : undefined}
         >
           <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden sm:inline">Chat Workspace</span>
-          <span className="sm:hidden">Chat</span>
+          <span className="hidden sm:inline">AI Workspace</span>
+          <span className="sm:hidden">AI</span>
         </button>
       </nav>
 

@@ -526,3 +526,34 @@ Thumbnails account for over 80% of click-through rate decisions. This studio dir
 - **Platforms**: Windows, Linux & macOS (100% Desktop App)
 - **License**: MIT License (see [LICENSE.md](./LICENSE.md))
 
+## AI Workspace: chat, folders and the agent in one place
+
+There is one AI tab, **AI Workspace** (the old separate "Agent Workbench" tab was merged into it). It keeps everything from the chat (conversations, projects, images, skills, model picker) and adds a **folder bar** above the message box. Pick a folder and it works like a local Claude Code / Bionic LLM Studio: the conversation can read, search and (in Agent mode) edit it. With "No folder" it is the normal chat. Each conversation remembers its folder and mode.
+
+**Giving it a folder**
+- **Folders...** button in the bar opens the folder manager. **Link** - paste the full path (for example `C:\Projects\my-app`) or press **Browse...** to pick it with your system's folder dialog. The AI works on your real folder.
+- **Upload copy** - choose a folder in the browser; it is copied into the app's data folder (`local-engine/uploads`) and the AI edits the copy, leaving your original untouched.
+- **Software** - the app's own source is always available read-only, so the AI can explain how Script Automation Studio itself works.
+
+**Two modes**
+- **Chat** - read-only. The AI can list, search and read files and answer questions about the project and the software.
+- **Agent** - can create, edit, move and delete files and (if enabled for that folder) run commands such as tests or builds. Every change is shown as a diff first and needs your approval, and file changes can be undone. "Auto-apply edits" skips the prompt for file edits only; commands always ask.
+
+**Safety rules (enforced on the server, not just in the UI)**
+- Everything is confined to the linked folder: `..`, absolute paths outside it and symlinks that point outside are refused.
+- `.env`, private keys, certificates and `.git` internals can never be read or written by the AI. Whole drives, your home folder and system folders cannot be linked.
+- Commands are OFF by default per folder, run without your API keys in their environment, time out, and obviously destructive ones are blocked.
+- Per-folder **Read-only** switch locks a folder completely.
+- The feature is disabled automatically when the server is exposed to the network (`HOST=0.0.0.0`); see `AGENT_ALLOW_NETWORK` in `.env.example`.
+
+**Live preview (Markdown, HTML, images)**
+- Click a file in the Files tab to open it in the side panel. `.md` renders as a formatted document (tables, task lists, code blocks, images and relative links to other files work), `.html` / `.svg` run as a real page, images are shown, everything else shows as code. Use the **Preview / Code** switch, the device-size buttons (desktop, tablet, phone) and the reload button; the arrow icon opens the page in a new browser tab.
+- While the agent writes a `.md` / `.html` file you watch it appear in the panel **before** you approve anything; nothing is saved until you click Approve. When a change is applied the real file opens and every open preview reloads.
+- In chat, `html`, `svg` and `markdown` code blocks have a **Preview** button.
+- Turn it off with the **Live preview** checkbox.
+- Previewed pages run in a locked-down sandbox: they cannot read your app data or call this app's API, and scripts/styles in your folder still work. Pages that `fetch()` local files from your folder are blocked by that sandbox; open them in a new browser tab or a dev server instead.
+
+**Tips**
+- Press **Files & preview** in the bar to open the side panel: the **Files** tab shows the folder tree (click a file to open it, "@" mentions it in your message) and recent changes with Undo.
+- Add an `AGENTS.md` (or `CLAUDE.md`) at the folder root with your project rules; the AI reads it automatically.
+- It works with Gemini, OpenAI, Claude and local models. Small local models (under about 7B parameters or with a small context window) often struggle with multi-step tool use; use a stronger model for Agent mode.

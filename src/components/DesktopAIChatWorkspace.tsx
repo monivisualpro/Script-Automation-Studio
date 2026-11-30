@@ -41,6 +41,7 @@ import {
   Film,
   Code2,
   BookOpen,
+  Eye,
 } from "lucide-react";
 import {
   AgentSkillItem,
@@ -52,7 +53,14 @@ import {
   mergeWithBuiltInSkills,
 } from "../lib/agentSkills";
 import { SkillsAgentsModal } from "./SkillsAgentsModal";
-import { readApiError } from "../lib/api";
+import { readApiError, copyText } from "../lib/api";
+import { AgentFolderBar } from "./AgentFolderBar";
+import { AgentItemView } from "./AgentCards";
+import { AgentFilesTree } from "./AgentFilesTree";
+import { PreviewPanel, FILES_TAB_ID } from "./PreviewPanel";
+import { useAgentFolders } from "../hooks/useAgentFolders";
+import { runAgentLoop, type AgentEvents } from "../lib/agentLoop";
+import { toAgentHistory, toPlainChatMessages, type AgentItemData, type MessageKind } from "../lib/agentSession";
 
 export type StudioTransferTarget = "script" | "scenes" | "ctr" | "thumbnail";
 
@@ -72,6 +80,11 @@ interface ChatMessageItem {
   truncated?: boolean;
   isStreaming?: boolean;
   createdAt: number;
+  /** Agent plumbing (see lib/agentSession.ts). Undefined = a normal chat message. */
+  kind?: MessageKind;
+  rawContent?: string;
+  agent?: AgentItemData;
+  preparing?: boolean;
 }
 
 interface ChatProject {
@@ -88,6 +101,9 @@ interface ChatSession {
   messages: ChatMessageItem[];
   updatedAt: number;
   storageType?: "local-disk";
+  /** Folder the AI can access in this conversation (null/undefined = plain chat). */
+  workspaceId?: string | null;
+  agentMode?: "chat" | "agent";
 }
 
 interface UnifiedModelChoice {
@@ -126,7 +142,9 @@ const FormattedMessageBody: React.FC<{
   accentColor: string;
   secondaryColor: string;
   isStreaming?: boolean;
-}> = ({ content, isLight, accentColor, secondaryColor, isStreaming }) => {
+  /** When given, html / svg / markdown code blocks get a Preview button. */
+  onPreviewCode?: (lang: string, code: string) => void;
+}> = ({ content, isLight, accentColor, secondaryColor, isStreaming, onPreviewCode }) => {
   const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
 
   const safeContent = typeof content === "string" ? content : String(content || "");
@@ -460,10 +478,22 @@ const FormattedMessageBody: React.FC<{
                 }}
               >
                 <span>{seg.lang || "code"}{seg.unclosed ? " · streaming..." : ""}</span>
+                {onPreviewCode && !seg.unclosed && ["html", "htm", "svg", "markdown", "md"].includes((seg.lang || "").toLowerCase()) && (
+                  <button
+                    type="button"
+                    onClick={() => onPreviewCode((seg.lang || "").toLowerCase(), seg.content)}
+                    className="inline-flex items-center gap-1 cursor-pointer hover:opacity-80 font-sans font-semibold ml-auto mr-3"
+                    style={{ color: accentColor }}
+                    aria-label={`Preview ${seg.lang} code`}
+                  >
+                    <Eye className="h-3 w-3" />
+                    <span>Preview</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => {
-                    navigator.clipboard.writeText(seg.content);
+                  onClick={async () => {
+                    if (!(await copyText(seg.content))) return;
                     setCopiedCodeIdx(idx);
                     setTimeout(() => setCopiedCodeIdx(null), 1500);
                   }}
@@ -899,6 +929,28 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     [projects, activeSession, activeProjectId]
   );
 
+  // ---- folder access (agent) ------------------------------------------------------------------------------------
+  const af = useAgentFolders();
+  const approvalRef = useRef<((d: "approve" | "reject") => void) | null>(null);
+
+  // Opening a conversation restores the folder and mode it was using.
+  useEffect(() => {
+    if (!activeSession) return;
+    const ws = activeSession.workspaceId ?? null;
+    if (ws !== af.selectedId) af.setSelectedId(ws);
+    if (activeSession.agentMode && activeSession.agentMode !== af.mode) af.setMode(activeSession.agentMode);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId]);
+
+  // Changing the folder / mode in the bar is remembered by the open conversation.
+  useEffect(() => {
+    if (!activeSession) return;
+    if ((activeSession.workspaceId ?? null) === af.selectedId && (activeSession.agentMode ?? "chat") === af.mode) return;
+    const id = activeSession.id;
+    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, workspaceId: af.selectedId, agentMode: af.mode } : s)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [af.selectedId, af.mode]);
+
   const installedAgents = useMemo(
     () => skillsAndAgents.filter((it) => it.kind === "agent" && it.installed),
     [skillsAndAgents]
@@ -1297,6 +1349,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
       streamAbortRef.current.abort();
       streamAbortRef.current = null;
     }
+    approvalRef.current?.("reject");
   };
 
   const sendChatTurn = async (messagesForRequest: ChatMessageItem[], sessionIdToUpdate: string) => {
@@ -1369,7 +1422,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               ? activeProviderConfig.apiKey
               : "",
         },
-        messages: messagesForRequest.map((m) => ({
+        messages: toPlainChatMessages(messagesForRequest).map((m) => ({
           role: m.role,
           content: m.content,
           ...(m.imageDataUrl ? { imageDataUrl: m.imageDataUrl } : {}),
@@ -1507,6 +1560,178 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     }
   };
 
+  // ---- folder-aware turn: read-only Chat mode or full Agent mode -------------------------------------------------
+  const runAgentTurn = async (messagesForRequest: ChatMessageItem[], sessionId: string) => {
+    const wsId = af.selectedId;
+    if (!wsId) return;
+    const mode = af.mode;
+    setIsSending(true);
+    setChatError(null);
+    const ac = new AbortController();
+    streamAbortRef.current = ac;
+
+    const patchSession = (fn: (msgs: ChatMessageItem[]) => ChatMessageItem[]) =>
+      setSessions((prev) => prev.map((s) => (s.id === sessionId ? { ...s, messages: fn(s.messages), updatedAt: Date.now() } : s)));
+    const patchMsg = (id: string | null, fn: (m: ChatMessageItem) => ChatMessageItem) => {
+      if (id) patchSession((msgs) => msgs.map((m) => (m.id === id ? fn(m) : m)));
+    };
+    const newId = (tag: string) => `msg-${Date.now()}-${Math.random().toString(36).slice(2, 7)}-${tag}`;
+    let assistantId: string | null = null;
+    let toolId: string | null = null;
+
+    const headers: Record<string, string> = {
+      "x-provider-type": selectedChoice.provider,
+      "x-provider-model": selectedChoice.modelId,
+    };
+    if (selectedChoice.baseUrl) headers["x-provider-baseurl"] = selectedChoice.baseUrl;
+    if (activeProviderConfig.apiKey?.trim() && activeProviderConfig.provider === selectedChoice.provider) {
+      headers["x-provider-key"] = activeProviderConfig.apiKey.trim();
+    }
+
+    const events: AgentEvents = {
+      onAssistantStart: () => {
+        assistantId = newId("ai");
+        const m: ChatMessageItem = {
+          id: assistantId,
+          role: "assistant",
+          content: "",
+          modelUsed: selectedChoice.modelId,
+          providerUsed: selectedChoice.provider,
+          isStreaming: true,
+          createdAt: Date.now(),
+        };
+        patchSession((msgs) => [...msgs, m]);
+      },
+      onAssistantDelta: (visible, preparing) => patchMsg(assistantId, (m) => ({ ...m, content: visible, preparing })),
+      onDraft: (d) => af.upsertDraft(d),
+      onAssistantDone: ({ text, raw, modelUsed, providerUsed, truncated }) =>
+        patchMsg(assistantId, (m) => ({
+          ...m,
+          content: text,
+          rawContent: raw,
+          isStreaming: false,
+          preparing: false,
+          modelUsed: modelUsed || m.modelUsed,
+          providerUsed: providerUsed || m.providerUsed,
+          truncated,
+          // a reply made only of tool calls has nothing to show, but must stay in the model's history
+          kind: text.trim() ? undefined : "hidden",
+        })),
+      onToolStart: (call) => {
+        toolId = newId("tool");
+        const m: ChatMessageItem = {
+          id: toolId,
+          role: "assistant",
+          kind: "tool",
+          content: `${call.tool} ${call.summary}`,
+          agent: { type: "tool", tool: call.tool, summary: call.summary, status: "running" },
+          createdAt: Date.now(),
+        };
+        patchSession((msgs) => [...msgs, m]);
+      },
+      onToolResult: (call, r) =>
+        patchMsg(toolId, (m) => ({
+          ...m,
+          agent: { type: "tool", tool: call.tool, summary: call.summary, status: r.ok ? "ok" : "error", message: r.message.slice(0, 600) },
+        })),
+      onApprovalNeeded: (_call, pv) =>
+        new Promise<"approve" | "reject">((resolve) => {
+          patchMsg(toolId, (m) => ({ ...m, kind: "change", content: pv.summary, agent: { type: "change", preview: pv, status: "pending" } }));
+          approvalRef.current = (d) => {
+            approvalRef.current = null;
+            resolve(d);
+          };
+        }),
+      onChangeApplied: (_call, pv, r) => {
+        patchMsg(toolId, (m) => ({
+          ...m,
+          kind: "change",
+          content: pv.summary,
+          agent: {
+            type: "change",
+            preview: pv,
+            status: r.ok ? "applied" : "failed",
+            resultText: r.output ? `${r.summary}\n${r.output}` : r.summary,
+            changeId: r.changeId,
+            undoable: r.undoable,
+          },
+        }));
+        af.handleChangeApplied(pv, r.ok);
+      },
+      onRejected: (_call, pv) => {
+        patchMsg(toolId, (m) => ({ ...m, kind: "change", content: pv.summary, agent: { type: "change", preview: pv, status: "rejected" } }));
+        af.handleChangeRejected(pv);
+      },
+      onNotice: (text) => {
+        const m: ChatMessageItem = { id: newId("note"), role: "assistant", kind: "notice", content: text, agent: { type: "notice", text, tone: "info" }, createdAt: Date.now() };
+        patchSession((msgs) => [...msgs, m]);
+      },
+      onToolResults: (content) => {
+        const m: ChatMessageItem = { id: newId("res"), role: "user", kind: "toolresult", content, createdAt: Date.now() };
+        patchSession((msgs) => [...msgs, m]);
+      },
+    };
+
+    try {
+      const result = await runAgentLoop({
+        userText: null,
+        history: toAgentHistory(messagesForRequest),
+        mode,
+        workspaceId: wsId,
+        headers,
+        model: selectedChoice.modelId,
+        systemInstruction: buildEffectiveSystemInstruction(),
+        extraBody: {
+          // lower temperature than casual chat: tool calls need to be precise
+          temperature: Math.min(temperature, 0.4),
+          providerConfig: {
+            provider: selectedChoice.provider,
+            model: selectedChoice.modelId,
+            baseUrl: selectedChoice.baseUrl || activeProviderConfig.baseUrl,
+            apiKey: activeProviderConfig.provider === selectedChoice.provider ? activeProviderConfig.apiKey : "",
+          },
+        },
+        autoApprove: () => af.autoApplyRef.current,
+        signal: ac.signal,
+        events,
+      });
+      if (result.stoppedBy === "error") {
+        setChatError(result.error || "Something went wrong.");
+      } else if (result.stoppedBy === "abort") {
+        const note: ChatMessageItem = { id: newId("stop"), role: "assistant", kind: "notice", content: "Stopped.", agent: { type: "notice", text: "Stopped.", tone: "info" }, createdAt: Date.now() };
+        patchSession((msgs) => [...msgs, note]);
+      }
+    } catch (e: any) {
+      setChatError(e?.message || "Something went wrong.");
+    } finally {
+      // never leave a half-finished placeholder behind: empty ones are removed, partial ones are kept
+      patchSession((msgs) =>
+        msgs
+          .map((m) => (m.isStreaming ? { ...m, isStreaming: false, preparing: false } : m))
+          .filter((m) => !(m.role === "assistant" && !m.kind && !m.content.trim() && !m.rawContent && !m.imageDataUrl && !m.imageDataUrls))
+      );
+      if (streamAbortRef.current === ac) streamAbortRef.current = null;
+      approvalRef.current = null;
+      setIsSending(false);
+    }
+  };
+
+  const handleUndoCard = async (messageId: string, changeId: string) => {
+    if (!(await af.undoChange(changeId))) return;
+    setSessions((prev) =>
+      prev.map((sess) =>
+        sess.id === activeSessionId
+          ? {
+              ...sess,
+              messages: sess.messages.map((m) =>
+                m.id === messageId && m.agent?.type === "change" ? { ...m, agent: { ...m.agent, status: "undone" as const } } : m
+              ),
+            }
+          : sess
+      )
+    );
+  };
+
   const handleContinueGeneration = async () => {
     if (!activeSession || isSending) return;
 
@@ -1619,6 +1844,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         messages: nextMessages,
         updatedAt: Date.now(),
         storageType: "local-disk",
+        workspaceId: af.selectedId,
+        agentMode: af.mode,
       };
       setSessions((prev) => [newSession, ...prev]);
       setActiveSessionId(newId);
@@ -1635,7 +1862,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     setPromptInput("");
     setAttachedImages([]);
     setAttachedFileText(null);
-    await sendChatTurn(nextMessages, targetSessionId);
+    if (af.selectedId) await runAgentTurn(nextMessages, targetSessionId);
+    else await sendChatTurn(nextMessages, targetSessionId);
   };
 
   const handleRegenerateLast = async () => {
@@ -1660,7 +1888,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
   const handleExportSession = () => {
     if (!activeSession || activeSession.messages.length === 0) return;
-    const md = activeSession.messages
+    const md = toPlainChatMessages<ChatMessageItem>(activeSession.messages)
       .map(
         (m) =>
           `## ${m.role === "user" ? "User" : `Assistant (${m.modelUsed || "AI"})`}\n\n${m.content}`
@@ -1697,12 +1925,33 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   const borderCol = isLight ? "#E5E5E7" : "#303030";
   const mutedText = isLight ? "#52525B" : "#A1A1AA";
   const primaryText = isLight ? "#0D0D0D" : "#ECECEC";
+  const agentCodeBg = isLight ? "#F0F0F0" : "#0B0B0B";
+  const agentCardColors = {
+    text: primaryText,
+    muted: mutedText,
+    border: borderCol,
+    codeBg: agentCodeBg,
+    cardBg: sidebarBg,
+    accent: theme.accentColor,
+    accent2: theme.secondaryAccentColor,
+  };
+  const folderBarColors = {
+    text: primaryText,
+    muted: mutedText,
+    border: borderCol,
+    accent: theme.accentColor,
+    accent2: theme.secondaryAccentColor,
+    panelBg: isLight ? "#FFFFFF" : "#1B1B1B",
+    inputBg: isLight ? "#F5F5F5" : "#171717",
+  };
+  const previewColors = { text: primaryText, muted: mutedText, border: borderCol, codeBg: agentCodeBg, accent: theme.accentColor };
+  const mentionInPrompt = (path: string) => setPromptInput((cur) => `${cur}${cur && !/\s$/.test(cur) ? " " : ""}\`${path}\` `);
 
   const hasMessages = Boolean(activeSession && activeSession.messages.length > 0);
 
   return (
     <section
-      aria-label="Chat Workspace"
+      aria-label="AI Workspace"
       className="w-full rounded-3xl border overflow-hidden flex transition-colors duration-200"
       style={{
         backgroundColor: shellBg,
@@ -2266,6 +2515,27 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           ) : (
             <div className="max-w-3xl mx-auto space-y-6 pb-4">
               {activeSession.messages.map((msg, msgIndex) => {
+                // agent plumbing that is only part of the model's history
+                if (msg.kind === "hidden" || msg.kind === "toolresult") return null;
+                // agent activity: tool calls, proposed changes (with approve / reject / undo) and notices
+                if ((msg.kind === "tool" || msg.kind === "change" || msg.kind === "notice") && msg.agent) {
+                  let item: AgentItemData = msg.agent;
+                  // a card saved while the app was closed can no longer be answered
+                  if (!isSending && item.type === "change" && item.status === "pending") item = { ...item, status: "rejected" };
+                  if (!isSending && item.type === "tool" && item.status === "running") item = { ...item, status: "error", message: "Interrupted." };
+                  return (
+                    <div key={msg.id} className="flex flex-col items-start -mt-3">
+                      <AgentItemView
+                        item={item}
+                        colors={agentCardColors}
+                        onDecide={(d) => approvalRef.current?.(d)}
+                        onUndo={(changeId) => void handleUndoCard(msg.id, changeId)}
+                        onOpenPreview={af.openFilePreview}
+                        onShowDraft={af.showDraft}
+                      />
+                    </div>
+                  );
+                }
                 const isUser = msg.role === "user";
                 const isLatestAssistant =
                   !isUser && msgIndex === activeSession.messages.length - 1;
@@ -2351,6 +2621,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                               accentColor={theme.accentColor}
                               secondaryColor={theme.secondaryAccentColor}
                               isStreaming={msg.isStreaming}
+                              onPreviewCode={af.openSnippet}
                             />
                           )}
                         </div>
@@ -2412,6 +2683,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                               <span>Save .md</span>
                             </button>
 
+                            {!activeSession.workspaceId && (
                             <button
                               type="button"
                               disabled={isSending}
@@ -2422,8 +2694,9 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                               <RefreshCw className="h-3 w-3" />
                               <span>Regenerate</span>
                             </button>
+                            )}
 
-                            {isLatestAssistant && (
+                            {isLatestAssistant && !activeSession.workspaceId && (
                               <button
                                 type="button"
                                 disabled={isSending}
@@ -2544,6 +2817,24 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         )}
       </div>
 
+      {af.panelOpen && (af.selected || af.tabs.length > 0) && (
+        <PreviewPanel
+          embedded
+          workspaceId={af.selectedId}
+          tabs={af.tabs}
+          activeId={af.activeTabId ?? (af.tabs.length === 0 ? FILES_TAB_ID : null)}
+          nonce={af.nonce}
+          colors={previewColors}
+          cardBg={sidebarBg}
+          onSelect={af.setActiveTabId}
+          onClose={af.closeTab}
+          onClosePanel={() => af.setPanelOpen(false)}
+          onSetView={af.setTabView}
+          onOpenPath={af.openFilePreview}
+          filesContent={<AgentFilesTree af={af} colors={previewColors} onMention={mentionInPrompt} />}
+        />
+      )}
+
       <SkillsAgentsModal
         isOpen={isSkillsModalOpen}
         onClose={() => setIsSkillsModalOpen(false)}
@@ -2585,6 +2876,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           className="hidden"
           onChange={handleAttachFile}
         />
+
+        <AgentFolderBar af={af} colors={folderBarColors} locked={isSending} />
 
         {!hasMessages && chatError && (
           <div
@@ -2655,7 +2948,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               void handleSubmitPrompt();
             }
           }}
-          placeholder="Message Chat Workspace (write any transcript, prompt, script, or paste images...)"
+          placeholder={af.selected ? (af.mode === "agent" ? "Tell the agent what to do in this folder..." : "Ask about this folder or anything else...") : "Message AI Workspace (write any transcript, prompt, script, or paste images...)"}
           className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] focus:outline-none resize-none leading-relaxed"
           style={{ color: primaryText }}
         />

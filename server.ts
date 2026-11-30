@@ -34,6 +34,7 @@ import {
 } from "./server/localSkills.js";
 import type { Server as HttpServer } from "http";
 import { spawn } from "child_process";
+import { registerAgentRoutes } from "./server/agentRoutes.ts";
 
 dotenv.config();
 
@@ -108,6 +109,11 @@ app.use((req, res, next) => {
     return res.status(403).json({ error: "Forbidden host." });
   }
   const origin = req.headers.origin;
+  // Sandboxed preview frames send "Origin: null". They may load their own sub-resources (GET/HEAD) but can never
+  // call the write/agent APIs.
+  if (origin === "null" && req.method !== "GET" && req.method !== "HEAD") {
+    return res.status(403).json({ error: "Forbidden origin." });
+  }
   if (typeof origin === "string" && origin && origin !== "null") {
     try {
       if (!LOCAL_HOSTNAMES.has(hostnameOf(new URL(origin).host))) {
@@ -2577,6 +2583,17 @@ app.post("/api/chat/stream", aiBurstLimiter, verifyUserAuth as express.RequestHa
       res.end();
     }
   }
+});
+
+// Agent Workbench: link / attach a folder, then chat (read-only) or run the agent (approved edits, undo).
+registerAgentRoutes(app, {
+  verifyUserAuth: verifyUserAuth as express.RequestHandler,
+  aiBurstLimiter,
+  prepareChatWorkspacePayload: prepareChatWorkspacePayload as any,
+  executeMultiProviderChatStream: executeMultiProviderChatStream as any,
+  formatProviderErrorMessage: formatProviderErrorMessage as any,
+  logSafeError,
+  networkExposed: !IS_LOOPBACK_ONLY,
 });
 
 // Chat Workspace Persistent Storage (100% Local PC Disk: Windows / Linux / macOS)
