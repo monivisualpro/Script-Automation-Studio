@@ -87,9 +87,19 @@ app.use((_req, res, next) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 const isElectron = Boolean(process.versions?.electron);
-// The API has no login and can spend the user's API keys, so it only listens on this machine
-// unless the operator explicitly opts in (HOST=0.0.0.0, e.g. inside Docker).
-const HOST = isElectron ? "127.0.0.1" : (process.env.HOST || "").trim() || "127.0.0.1";
+const isCloudOrProductionServer = Boolean(
+  process.env.K_SERVICE ||
+    process.env.K_REVISION ||
+    process.env.CLOUD_RUN_JOB ||
+    process.env.NODE_ENV === "production" ||
+    fs.existsSync("/.dockerenv")
+);
+// Keep Electron and local desktop dev bound strictly to 127.0.0.1.
+// In Cloud Run, Docker containers, or standard `npm start` (NODE_ENV=production), bind 0.0.0.0
+// unless HOST is explicitly set (local desktop launchers pass HOST=127.0.0.1).
+const HOST = isElectron
+  ? "127.0.0.1"
+  : (process.env.HOST || "").trim() || (isCloudOrProductionServer ? "0.0.0.0" : "127.0.0.1");
 const IS_LOOPBACK_ONLY = HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1";
 let httpServer: HttpServer | null = null;
 let serverStartPromise: Promise<HttpServer> | null = null;
@@ -2771,7 +2781,7 @@ export async function setupServer(): Promise<HttpServer> {
         const displayHost = HOST === "0.0.0.0" ? "localhost" : HOST;
         const appUrl = `http://${displayHost}:${PORT}`;
         console.log(
-          `Server running at ${appUrl} with environment ${process.env.NODE_ENV || "development"}${
+          `Server running at http://${HOST}:${PORT} with environment ${process.env.NODE_ENV || "development"}${
             isElectron ? " (Electron)" : ""
           }`
         );

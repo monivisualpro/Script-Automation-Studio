@@ -93,6 +93,7 @@ if %errorlevel%==0 (
 
 set "APP_URL=http://localhost:%PORT_VALUE%"
 set "AUTO_OPEN_BROWSER=%OPEN_BROWSER%"
+set "HOST=127.0.0.1"
 
 if "%PROD_MODE%"=="1" (
   if "%REBUILD%"=="1" (
