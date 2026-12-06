@@ -40,8 +40,11 @@ Welcome to the user guide for **Script Automation Studio** created by **Muhammad
    - [Thumbnail Design Sidebar Controls](#thumbnail-design-sidebar-controls)
    - [Thumbnail Transcript Input & Character Photo Upload](#thumbnail-transcript-input--character-photo-upload)
    - [YT Thumbnails Prompt Output (Google Flow, Nano Banana 2 & Flux 1)](#yt-thumbnails-prompt-output-google-flow-nano-banana-2--flux-1)
-7. [Flow Image Studio & Visual Rendering](#7-flow-image-studio--visual-rendering)
-8. [Top Navigation, Themes & In-App Documentation](#8-top-navigation-themes--in-app-documentation)
+7. [Top Navigation, Themes & In-App Documentation](#7-top-navigation-themes--in-app-documentation)
+8. [Local Models on a 16 GB GPU (Qwen 2.5 14B)](#8-local-models-on-a-16-gb-gpu-qwen-25-14b)
+9. [AI Workspace & Self-Working Agent](#9-ai-workspace--self-working-agent)
+10. [What's New in v1.2.0](#10-whats-new-in-v120)
+11. [Earlier: What's New in v1.1.0](#11-whats-new-in-v110)
 
 ---
 
@@ -147,7 +150,107 @@ Welcome to the user guide for **Script Automation Studio** created by **Muhammad
   - Direct Google Flow link (`https://labs.google/fx/tools/flow`).
   - **Nano Banana 2 Mode**: Cinematic visual specification, overlay headline, and tagline.
   - **Flux 1 Mode**: Positive scene prompt, anti-text negative prompt, ComfyUI poster overlay fields, and EmptyLatentImage dimensions.
-  - **Generate Image in Studio Button**: Instantly renders the thumbnail in the integrated Flow Image Studio.
+
+## 7. Top Navigation, Themes & In-App Documentation
+
+Use the top bar to switch the theme, open the **Tutorial & Guide** window (Complete Guide, Controls Reference, Prompt Masterclass) and the **Settings** window (feature models and providers).
+
+---
+
+## 8. Local Models on a 16 GB GPU (Qwen 2.5 14B)
+
+1. Choose **Qwen 2.5 14B Instruct (Q4_K_M)** in **Providers & Local Engine** (about 9 GB) or copy your own `.gguf` into `local-engine/models/`.
+2. Use **GPU + CPU (Vulkan Offload)**, `-ngl 99`, and **Context Size 8192** (use 4096 if other programs are using the GPU). Close games, browsers with hardware acceleration and other AI apps first.
+3. The first load takes a few minutes because the file is read from disk. The progress bar and **Engine Log** show what is happening; the app waits up to 4-15 minutes depending on the file size.
+4. If the GPU runs out of memory, the app retries by itself (context 4096, then about 65% of the layers on the GPU). Watch the log for `Retrying with -ngl ...`.
+5. If it still fails, copy the last lines of the Engine Log, switch to **CPU Only (-ngl 0)** to confirm the model file is fine, or pick a smaller quant / model. Update the Vulkan GPU driver if Vulkan errors appear.
+
+---
+
+## 9. AI Workspace & Self-Working Agent
+
+The **AI Workspace** tab is one place for chat, project folders and the agent. Pick a model (Gemini, OpenAI, Claude or the built-in Local Engine), then talk to it like a normal chat. Link a folder and it can read and, in Agent mode, change your real files.
+
+### Quick start (5 steps)
+1. Choose a model. For local models use **Qwen 2.5 14B** (or any 7B-14B instruct model) with context 8192.
+2. Click **Folders...** above the message box and press **Browse...** (or paste a path such as `C:\Projects\my-app`) to **Link** your project folder. You can also paste the path straight into the message box.
+3. Switch the mode to **Agent**.
+4. Describe the **whole goal in one message**, e.g. "add a dark-mode toggle and make sure the tests pass".
+5. When it finishes, check the **review bar** ("N files changed"): **Review** each change, **Keep** it, or **Undo all**.
+
+### Chat or Agent?
+| Mode | What it does | Use it for |
+| --- | --- | --- |
+| **Chat** | Read-only. Lists, searches and reads files and answers questions. | "Explain how login works", code review, finding a bug |
+| **Agent** | Works on its own: explores, plans, edits or creates files, checks its work, ends with a summary. | Adding a feature, fixing a bug, writing docs, refactoring |
+
+### Giving it a folder
+- **Link** - the AI works on your real folder (paste the path or **Browse...**).
+- **Upload copy** - copied into `local-engine/uploads`; the AI edits the copy and your original stays untouched.
+- **Software** - the app's own source, always read-only, so you can ask how Script Automation Studio works.
+- **Paste a folder path anywhere** in the message box (`C:\Projects\my-app`, `/home/me/app`, `~/code/app`, `file://`): a chip appears and the folder is linked **read-only**. Making it writable is always your click.
+
+### Permissions (the shield next to "+")
+- **Read-only** - nothing can be changed.
+- **Ask before changes** - every file change waits for your Approve.
+- **Auto-apply file edits** - the agent works without stopping (on by default); everything can still be undone.
+- **Shell commands** are off by default per folder. When allowed, each command still asks for approval, runs without your API keys, has a time limit, and destructive commands are blocked.
+
+### Self-working behaviour
+- Work loop: understand, plan, act, verify, finish.
+- If it stops after announcing a step, after a failed tool, or because its reply was cut off, the app tells it to continue automatically (up to 4 times per task). It pauses after 40 steps; send "continue".
+- A loop guard stops it from repeating the same tool call.
+
+### Useful extras
+- **@ mentions**: type `@` to search the folder; arrows + Enter pick, Esc closes.
+- **Paste a web link**: fetched and attached as untrusted context (a chip). The agent can also open links itself.
+- **Files & preview**: side panel with the folder tree and recent changes (with Undo). `.md` renders as a document, `.html`/`.svg` as a page, images as images; Markdown/HTML files appear live while the agent writes them, before you approve.
+- **Projects**: *New Project* stores a name, optional working folder, "Allow coding" switch and instructions; chats inherit them.
+- **AGENTS.md** (or `CLAUDE.md`) in the folder root holds your project rules; the AI reads it automatically.
+
+### Safety
+- Everything is confined to the linked folder; `..`, outside paths and links pointing outside are refused.
+- `.env`, private keys, certificates and `.git` internals are never read or written. Drives, your home folder and system folders cannot be linked.
+- Previewed pages run in a sandbox with no access to your app data or the app's API.
+- The feature turns itself off when the server is exposed to the network (`HOST=0.0.0.0`, see `AGENT_ALLOW_NETWORK` in `.env.example`).
+
+### Example goals
+- "Read this project and write a README with install steps and a feature list."
+- "Find why the export button does nothing and fix it. Explain what was wrong."
+- "Create a one-page HTML landing page for my channel and preview it."
+- "Rename every `getData` function to `fetchData` and update all callers."
+
+### Troubleshooting
+| Problem | What to do |
+| --- | --- |
+| Agent stops halfway | Send "continue". After 40 steps it always pauses. |
+| Only talks, never edits | Check mode is **Agent**, the folder is not read-only and the shield is not on Read-only. Models under about 7B often fail at tools; use 7B-14B. |
+| "Folder refused" | Drives, home and system folders cannot be linked. Pick the project folder itself. |
+| Preview blank / missing data | Pages that `fetch()` local files are blocked by the sandbox; open the file in your browser. |
+| Commands do not run | Allow shell commands for the folder first; each command asks for approval. |
+| Local model slow or crashing | Qwen 2.5 14B Q4_K_M, context 8192 (4096 if the GPU is busy), close other GPU programs. |
+| Agent not available | It is disabled on network addresses; open `http://localhost`. |
+
+---
+
+## 10. What's New in v1.2.0
+
+- **Local Engine Folder.** *Providers & Local Engine* now has one **Local Engine Folder (bin + models)** setting. Press **Browse...** (or paste a path), choose any folder, even on another drive, and the app creates `bin` and `models` inside it. Put `llama-server` in `bin` and your `.gguf` files in `models`. **Reset Default** returns to the project's `local-engine` folder. The *Models Folder* still has its own Browse button if you keep models elsewhere.
+- **Word-by-word typing.** The *Script Automation* output and the *Scene Prompts* storyboard no longer show a progress bar in the middle of the box. Text now appears word by word while it is being written, like Claude or ChatGPT. Scenes appear one after another with a small "Writing scene X of Y" line.
+- **Scene calculation fixed.** Scenes used to be requested in one huge answer, so long videos came back with missing, cut-off or empty scenes. The transcript is now split into exactly the number of scenes you set, written in small batches, checked, and any missing scene is retried. If a scene still fails you see it marked, with a **Regen** button. *Regen* now writes the scene for its own part of the story. The **SCENES** box can be cleared and retyped, the Shots Calculator no longer jumps to 500 while you type, and it warns above 500 shots.
+- **Exact YouTube chapters.** Chapter times in the YouTube CTR tab are calculated from your video length (first chapter 0:00, increasing, inside the video) instead of being guessed by the model.
+- **Gemini keys come from Google AI Studio.** The Gemini key button now opens <https://aistudio.google.com/api-keys> (no Google Cloud project needed) and error messages point there.
+- Guides, tutorials, the controls reference and the in-app Tutorial window were updated for v1.2.0.
+
+## 11. Earlier: What's New in v1.1.0
+
+- **Bigger local models now load reliably.** The built-in engine used to give up after a fixed 90 seconds, which is too short for a 14B model (about 9 GB), and it left a half-loaded `llama-server` running in the background. The load timeout now scales with the model size (4-15 minutes) and a stalled engine is stopped. If the GPU runs out of memory, the engine retries on its own with a smaller context (4096) and then with fewer layers on the GPU. It also runs a single slot (`-np 1`), which saves VRAM. **Qwen 2.5 14B Instruct (Q4_K_M)** was added to the one-click model list.
+- **No more repeated paragraphs in the voice-over script.** Local models received no repeat penalty and no output limit, so the "match the word count" pass made them loop. Generation now sends repeat penalties and a token limit that fits your word target, the prompts forbid repetition, and a clean-up step removes repeated paragraphs, sentences and empty section headings. If a model cannot reach the word count without repeating, the script is slightly shorter instead of padded.
+- **AI Workspace Agent mode is self-working.** The agent now follows a work loop (understand, plan, act, verify, finish). If it stops after saying what it will do, after a failed tool, or because its reply was cut off, the app tells it to keep going automatically (up to 4 times per task). It is warned when it repeats the same failing call, the step limit is 40, and local models get a larger output budget so file writes are not cut in half. **Auto-apply file edits is now on by default**; shell commands still always ask for approval, and every change can be undone.
+- **Removed:** the *Image Generation Studio Engine* model setting (and the "Flow Image Studio" / image-studio button that older guides described). The external **Google Flow** link in the Thumbnail Director is still there.
+- **Removed:** the "Saved on PC Disk / Saved in Browser" tag in the AI Workspace sidebar. Chats are still saved exactly as before.
+- Guides, tutorials, the controls reference and the in-app Tutorial window were updated for this version.
+
 
 ---
 

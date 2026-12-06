@@ -12,6 +12,8 @@
 
 ## 📑 Table of Contents
 
+0. [What's New in v1.2.0](#-whats-new-in-v120)
+0. [What's New in v1.1.0](#-whats-new-in-v110)
 1. [Overview & Why Script Automation Studio?](#1-overview--why-script-automation-studio)
 2. [100% Pure Desktop Architecture (Windows, Linux & macOS)](#2-100-pure-desktop-architecture-windows-linux--macos)
 3. [Launcher Scripts, Security Model & Multi-Provider LLM](#3-launcher-scripts-security-model--multi-provider-llm)
@@ -51,6 +53,29 @@
 10. [Top Navigation, Themes & In-App Documentation](#10-top-navigation-themes--in-app-documentation)
 11. [Optimal Configuration Presets Reference](#11-optimal-configuration-presets-reference)
 12. [Brand, Author & License](#12-brand-author--license)
+13. [AI Workspace: chat, folders and the agent](#ai-workspace-chat-folders-and-the-agent-in-one-place)
+
+---
+
+## 🆕 What's New in v1.2.0
+
+- **Local Engine Folder.** *Providers & Local Engine* now has one **Local Engine Folder (bin + models)** setting. Press **Browse...** (or paste a path), choose any folder, even on another drive, and the app creates `bin` and `models` inside it. Put `llama-server` in `bin` and your `.gguf` files in `models`. **Reset Default** returns to the project's `local-engine` folder. The *Models Folder* still has its own Browse button if you keep models elsewhere.
+- **Word-by-word typing.** The *Script Automation* output and the *Scene Prompts* storyboard no longer show a progress bar in the middle of the box. Text now appears word by word while it is being written, like Claude or ChatGPT. Scenes appear one after another with a small "Writing scene X of Y" line.
+- **Scene calculation fixed.** Scenes used to be requested in one huge answer, so long videos came back with missing, cut-off or empty scenes. The transcript is now split into exactly the number of scenes you set, written in small batches, checked, and any missing scene is retried. If a scene still fails you see it marked, with a **Regen** button. *Regen* now writes the scene for its own part of the story. The **SCENES** box can be cleared and retyped, the Shots Calculator no longer jumps to 500 while you type, and it warns above 500 shots.
+- **Exact YouTube chapters.** Chapter times in the YouTube CTR tab are calculated from your video length (first chapter 0:00, increasing, inside the video) instead of being guessed by the model.
+- **Gemini keys come from Google AI Studio.** The Gemini key button now opens <https://aistudio.google.com/api-keys> (no Google Cloud project needed) and error messages point there.
+- Guides, tutorials, the controls reference and the in-app Tutorial window were updated for v1.2.0.
+
+---
+
+## 🆕 What's New in v1.1.0
+
+- **Bigger local models now load reliably.** The built-in engine used to give up after a fixed 90 seconds, which is too short for a 14B model (about 9 GB), and it left a half-loaded `llama-server` running in the background. The load timeout now scales with the model size (4-15 minutes) and a stalled engine is stopped. If the GPU runs out of memory, the engine retries on its own with a smaller context (4096) and then with fewer layers on the GPU. It also runs a single slot (`-np 1`), which saves VRAM. **Qwen 2.5 14B Instruct (Q4_K_M)** was added to the one-click model list.
+- **No more repeated paragraphs in the voice-over script.** Local models received no repeat penalty and no output limit, so the "match the word count" pass made them loop. Generation now sends repeat penalties and a token limit that fits your word target, the prompts forbid repetition, and a clean-up step removes repeated paragraphs, sentences and empty section headings. If a model cannot reach the word count without repeating, the script is slightly shorter instead of padded.
+- **AI Workspace Agent mode is self-working.** The agent now follows a work loop (understand, plan, act, verify, finish). If it stops after saying what it will do, after a failed tool, or because its reply was cut off, the app tells it to keep going automatically (up to 4 times per task). It is warned when it repeats the same failing call, the step limit is 40, and local models get a larger output budget so file writes are not cut in half. **Auto-apply file edits is now on by default**; shell commands still always ask for approval, and every change can be undone.
+- **Removed:** the *Image Generation Studio Engine* model setting (and the "Flow Image Studio" / image-studio button that older guides described). The external **Google Flow** link in the Thumbnail Director is still there.
+- **Removed:** the "Saved on PC Disk / Saved in Browser" tag in the AI Workspace sidebar. Chats are still saved exactly as before.
+- Guides, tutorials, the controls reference and the in-app Tutorial window were updated for this version.
 
 ---
 
@@ -176,12 +201,19 @@ The provided launcher scripts (`run-app.bat` / `run-app.sh`) and build scripts (
 - **Optional Cloud Providers**: Use your own **Google Gemini**, **OpenAI**, or **Anthropic Claude** API keys saved privately in your local `.env`.
 - **100% Offline Desktop Options** in **Providers & Local Engine**:
   1. **Built-In Engine (`local-engine/` — Recommended, Zero External Apps Needed)**:
-     - **Step 1 (`local-engine/bin/`)**: Download **`llama-b12202-bin-win-vulkan-x64.zip`** (Windows Vulkan GPU + CPU) or your macOS/Linux release from [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases) and extract its files inside **`local-engine/bin/`** (`llama-server.exe` or `llama-server`).
-     - **Step 2 (`local-engine/models/`)**: Download any **Qwen `.gguf`** model (e.g., `Qwen2.5-7B-Instruct-Q4_K_M.gguf` or `Qwen3-8B-Q4_K_M.gguf`) with 1 click inside **Providers & Local Engine** (or copy `.gguf` files manually into **`local-engine/models/`**).
+     - **Step 1 (`bin/` inside your Local Engine Folder, default `local-engine/bin/`)**: Download **`llama-b12202-bin-win-vulkan-x64.zip`** (Windows Vulkan GPU + CPU) or your macOS/Linux release from [llama.cpp Releases](https://github.com/ggml-org/llama.cpp/releases) and extract its files inside **`local-engine/bin/`** (`llama-server.exe` or `llama-server`).
+     - **Step 2 (`models/` inside your Local Engine Folder, default `local-engine/models/`)**: Download any **Qwen `.gguf`** model (e.g., `Qwen2.5-7B-Instruct-Q4_K_M.gguf` or `Qwen3-8B-Q4_K_M.gguf`) with 1 click inside **Providers & Local Engine** (or copy `.gguf` files manually into **`local-engine/models/`**).
      - **Step 3 (GPU / CPU Mode)**: Choose **GPU + CPU (Vulkan Offload)** or **CPU Only Mode** and click **Start & Activate Built-In Engine** (`http://127.0.0.1:1279/v1`).
   2. **External Local Server (LM Studio / Ollama / Bionic LLM Studio)**:
      - Set `LOCAL_LLM_URL=http://127.0.0.1:1234/v1` (LM Studio) or `http://127.0.0.1:11434/v1` (Ollama) and `LOCAL_LLM_MODEL=your-model-name`.
      - Cost: **$0.00** forever, 100% private & offline.
+
+#### Running a 14B model (for example Qwen 2.5 14B) on a 16 GB GPU
+1. Choose **Qwen 2.5 14B Instruct (Q4_K_M)** in **Providers & Local Engine** (about 9 GB) or copy your own `.gguf` into `local-engine/models/`.
+2. Use **GPU + CPU (Vulkan Offload)**, `-ngl 99`, and **Context Size 8192** (use 4096 if other programs are using the GPU). Close games, browsers with hardware acceleration and other AI apps first.
+3. The first load takes a few minutes because the file is read from disk. The progress bar and **Engine Log** show what is happening; the app waits up to 4-15 minutes depending on the file size.
+4. If the GPU runs out of memory, the app retries by itself (context 4096, then about 65% of the layers on the GPU). Watch the log for `Retrying with -ngl ...`.
+5. If it still fails, copy the last lines of the Engine Log, switch to **CPU Only (-ngl 0)** to confirm the model file is fine, or pick a smaller quant / model. Update the Vulkan GPU driver if Vulkan errors appear.
 
 > **Custom Port**: If port `3000` is already busy on your machine, set `PORT=3001` (or any free port) inside `.env` and re-run `run-app.bat` / `./run-app.sh`.
 
@@ -360,6 +392,8 @@ Above the script boxes, the **Input Source** switcher lets you import content fo
 ---
 
 ### POLISHED V.O. SCRIPT Output Box & Audio TTS Player
+
+> **No repeated text (v1.1.0):** generated scripts are checked for repeated paragraphs, sentences and empty headings before they are shown. For long scripts on small local models, prefer a 7B-14B model; if the model cannot reach the exact word count without repeating itself, you get a slightly shorter, clean script instead of a padded one.
 - **Output Screen**: Displays the fully transformed, plagiarism-free script formatted with headings, paragraph breaks, and visual cues.
 - **100% Plagiarism-Free Badge**: Real-time verification badge confirming zero duplicate phrasing.
 - **🎙️ Voice Speaker Dropdown**: Filter and select available speech synthesis voices installed in your browser.
@@ -530,6 +564,38 @@ Thumbnails account for over 80% of click-through rate decisions. This studio dir
 
 There is one AI tab, **AI Workspace** (the old separate "Agent Workbench" tab was merged into it). It keeps everything from the chat (conversations, projects, images, skills, model picker) and adds a **folder bar** above the message box. Pick a folder and it works like a local Claude Code / Bionic LLM Studio: the conversation can read, search and (in Agent mode) edit it. With "No folder" it is the normal chat. Each conversation remembers its folder and mode.
 
+**Quick start (5 steps)**
+1. Choose a model (for local models: Qwen 2.5 14B or any 7B-14B instruct model, context 8192).
+2. Click **Folders...**, press **Browse...** (or paste a path) and **Link** your project folder. Pasting a path into the message box also works.
+3. Switch the bar to **Agent**.
+4. Describe the whole goal in one message, for example *"add a dark-mode toggle and make sure the tests pass"*.
+5. Check the **review bar** ("N files changed"): **Review**, **Keep** or **Undo all**.
+
+**Chat or Agent?**
+
+| Mode | What it does | Use it for |
+| --- | --- | --- |
+| **Chat** | Read-only: lists, searches, reads files, answers questions | "Explain how login works", code review, finding a bug |
+| **Agent** | Explores, plans, edits or creates files, checks its work, ends with a summary | Adding a feature, fixing a bug, writing docs, refactoring |
+
+**Example goals**
+- "Read this project and write a README with install steps and a feature list."
+- "Find why the export button does nothing and fix it. Explain what was wrong."
+- "Create a one-page HTML landing page for my channel and preview it."
+- "Rename every `getData` function to `fetchData` and update all callers."
+
+**Troubleshooting**
+
+| Problem | What to do |
+| --- | --- |
+| Agent stops halfway | Send "continue". After 40 steps it always pauses for you. |
+| Only talks, never edits | The mode must be **Agent**; the folder and the shield must not be Read-only. Models under about 7B often fail at tools, so use a 7B-14B instruct model. |
+| "Folder refused" | Drives, your home folder and system folders cannot be linked. Pick the project folder itself. |
+| Preview page blank or missing data | Pages that `fetch()` local files are blocked by the sandbox; open the file in your browser. |
+| Commands do not run | Allow shell commands for the folder first; each command still asks for approval. |
+| Local model slow or crashing | Qwen 2.5 14B Q4_K_M, context 8192 (4096 if the GPU is busy), close other GPU programs. Engine files and models live in your **Local Engine Folder** (`bin` and `models`). |
+| Agent not available | It is disabled when the app is opened through a network address; use `http://localhost`. |
+
 **Giving it a folder**
 - **Folders...** button in the bar opens the folder manager. **Link** - paste the full path (for example `C:\Projects\my-app`) or press **Browse...** to pick it with your system's folder dialog. The AI works on your real folder.
 - **Upload copy** - choose a folder in the browser; it is copied into the app's data folder (`local-engine/uploads`) and the AI edits the copy, leaving your original untouched.
@@ -537,7 +603,8 @@ There is one AI tab, **AI Workspace** (the old separate "Agent Workbench" tab wa
 
 **Two modes**
 - **Chat** - read-only. The AI can list, search and read files and answer questions about the project and the software.
-- **Agent** - can create, edit, move and delete files and (if enabled for that folder) run commands such as tests or builds. Every change is shown as a diff first and needs your approval, and file changes can be undone. "Auto-apply edits" skips the prompt for file edits only; commands always ask.
+- **Agent** - works on its own. Give it a goal and it explores the folder, makes a short plan, edits or creates files, checks its work (re-reads files and, if commands are allowed, runs your tests or build) and ends with a short summary. If it stops after announcing a step, after a failed tool, or because its reply was cut off, the app tells it to continue automatically (up to 4 times per task), and it is warned when it repeats the same failing call. It pauses after 40 steps; send "continue" to let it carry on.
+- **Auto-apply file edits is ON by default**, so the agent can work without asking for every file; you can see each change in the review bar and **Undo all** or undo single files. Turn it off with the shield next to **+** if you want to approve each diff. **Shell commands are off by default and always ask for approval.**
 
 **Safety rules (enforced on the server, not just in the UI)**
 - Everything is confined to the linked folder: `..`, absolute paths outside it and symlinks that point outside are refused.
@@ -553,7 +620,18 @@ There is one AI tab, **AI Workspace** (the old separate "Agent Workbench" tab wa
 - Turn it off with the **Live preview** checkbox.
 - Previewed pages run in a locked-down sandbox: they cannot read your app data or call this app's API, and scripts/styles in your folder still work. Pages that `fetch()` local files from your folder are blocked by that sandbox; open them in a new browser tab or a dev server instead.
 
+**Paste a folder or a link, like in Cline or Bionic**
+- Paste (or type) a folder path such as `C:\\Projects\\my-app`, `/home/me/my-app`, `~/code/app` or a `file://` link anywhere in the message box. A chip appears and the folder is **linked read-only** so the AI can look at it immediately. Paths with spaces work, and so do paths followed by a request ("C:\\My Apps\\site fix the header"). A file path links the file's folder. Click **Allow edits** on the chip (or use the shield) to let the agent change files.
+- Paste a web link: the page is fetched in the background and attached to your message as context (shown as a chip). The agent can also open links itself with its `fetch_url` tool. Pages are treated as untrusted data, never as instructions; local and private addresses are refused.
+- Type `@` to search the linked folder and mention a file or folder (`@src/app.ts`). Arrow keys and Enter pick, Esc closes.
+- The shield next to **+** sets the permissions for this chat: Read-only, Ask before changes, or Auto-apply file edits; "Allow shell commands" applies to the folder (each command still asks).
+- After the agent edits files, a **review bar** above the message box shows "N files changed +A -R" with Review (per-file list), Undo all and Keep.
+
+**Projects (like Bionic)**
+- A **project** is a name, an optional **working folder** and an "Allow coding" switch (+ instructions). Create one with *New Project* in the sidebar. Chats started in a project inherit its folder and mode; each chat remembers its own folder, mode and permissions. Use the gear on a project to change its working folder.
+- Without a project, chats have no folder until you paste or pick one.
+
 **Tips**
 - Press **Files & preview** in the bar to open the side panel: the **Files** tab shows the folder tree (click a file to open it, "@" mentions it in your message) and recent changes with Undo.
 - Add an `AGENTS.md` (or `CLAUDE.md`) at the folder root with your project rules; the AI reads it automatically.
-- It works with Gemini, OpenAI, Claude and local models. Small local models (under about 7B parameters or with a small context window) often struggle with multi-step tool use; use a stronger model for Agent mode.
+- It works with Gemini, OpenAI, Claude and local models. For Agent mode on local models use at least a 7B-14B instruct model (Qwen 2.5 14B is a good fit for a 16 GB GPU) with a context of 8192; very small models (under about 7B) can still struggle with multi-step tool use.

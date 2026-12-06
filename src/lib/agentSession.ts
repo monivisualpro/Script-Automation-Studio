@@ -18,12 +18,22 @@ export type AgentItemData =
   | { type: "change"; preview: ChangePreview; status: ChangeStatus; resultText?: string; changeId?: string; undoable?: boolean }
   | { type: "notice"; text: string; tone: "info" | "error" };
 
+/** A folder, file or link the user attached by pasting it. Shown under their message. */
+export interface MessageRef {
+  type: "folder" | "file" | "url";
+  label: string;
+  /** For links: where it points. */
+  url?: string;
+}
+
 export interface SessionMessageLike {
   id: string;
   role: "user" | "assistant";
   content: string;
   kind?: MessageKind;
   rawContent?: string;
+  /** Text the model should see in addition to `content` (e.g. the fetched text of a pasted link). Never shown. */
+  context?: string;
   imageDataUrl?: string;
   imageDataUrls?: string[];
 }
@@ -53,7 +63,8 @@ export function toAgentHistory(messages: SessionMessageLike[]): ApiMessage[] {
     const k = m.kind ?? "text";
     if (k === "tool" || k === "change" || k === "notice") continue;
     if (k === "text" && m.role === "assistant" && !m.content.trim() && !m.rawContent) continue;
-    const content = m.role === "assistant" ? m.rawContent ?? m.content : m.content;
+    const base = m.role === "assistant" ? m.rawContent ?? m.content : m.content;
+    const content = m.context ? `${base}\n\n${m.context}` : base;
     out.push({
       role: m.role,
       content,
@@ -71,6 +82,11 @@ export function toPlainChatMessages<T extends SessionMessageLike>(messages: T[])
     if (k !== "text") return false;
     return !(m.role === "assistant" && !m.content.trim());
   });
+}
+
+/** What the model should read for one message (visible text plus any hidden context such as fetched links). */
+export function modelContent(m: { content: string; context?: string }): string {
+  return m.context ? `${m.content}\n\n${m.context}` : m.content;
 }
 
 /** True when the message should be drawn as a normal chat bubble. */

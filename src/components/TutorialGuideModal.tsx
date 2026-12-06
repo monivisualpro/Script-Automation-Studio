@@ -62,7 +62,7 @@ export const TutorialGuideModal: React.FC = () => {
       name: "COMPLETE_USER_GUIDE_TUTORIAL.txt",
       path: "/docs/COMPLETE_USER_GUIDE_TUTORIAL.txt",
       htmlPath: "/docs/complete-user-guide.html",
-      size: "8 KB",
+      size: "12 KB",
       format: "Plain Text (.txt) + Formatted HTML",
       description: "Exhaustive user guide explaining every single button, control, dropdown, field, and workflow in the studio."
     },
@@ -78,7 +78,7 @@ export const TutorialGuideModal: React.FC = () => {
       name: "BUTTONS_AND_CONTROLS_REFERENCE.txt",
       path: "/docs/BUTTONS_AND_CONTROLS_REFERENCE.txt",
       htmlPath: "/docs/controls-reference.html",
-      size: "6 KB",
+      size: "4 KB",
       format: "Plain Text (.txt) + Formatted HTML",
       description: "Complete itemized reference dictionary of all UI controls, toggles, parameters, and action triggers."
     },
@@ -86,7 +86,7 @@ export const TutorialGuideModal: React.FC = () => {
       name: "COMPLETE_USER_GUIDE.md",
       path: "/docs/COMPLETE_USER_GUIDE.md",
       htmlPath: "/docs/complete-user-guide.html",
-      size: "7 KB",
+      size: "16 KB",
       format: "Markdown (.md) + Formatted HTML",
       description: "Markdown version of the complete user manual with formatted headings, code blocks, and cheat sheets."
     }
@@ -204,6 +204,62 @@ export const TutorialGuideModal: React.FC = () => {
       purpose: "Calculates video duration, total camera shots, and splits script into B-roll scenes with visual prompts.",
       bestSetting: "Use after generating script to get complete video editing scene breakdown.",
       action: "Opens B-Roll Scene Splitter."
+    },
+    {
+      category: "AI Workspace & Agent",
+      name: "Link Folder (Folders...)",
+      purpose: "Links a project folder so the AI can read it and, in Agent mode, edit it. Paste a path or press Browse.",
+      bestSetting: "Link the real project folder and add an AGENTS.md with your rules.",
+      action: "Opens the folder manager."
+    },
+    {
+      category: "AI Workspace & Agent",
+      name: "Chat / Agent Mode",
+      purpose: "Chat is read-only. Agent works on its own: it plans, edits files, checks its work and summarises. It continues automatically (up to 4 times per task) if it stops early, and pauses after 40 steps.",
+      bestSetting: "Describe the whole goal in one message. Say continue after a pause.",
+      action: "Switches the conversation mode."
+    },
+    {
+      category: "AI Workspace & Agent",
+      name: "Paste a Folder or Link, @ Mentions",
+      purpose: "Paste a folder path into the message box and it is linked read-only; paste a web link and the page is attached as context; type @ to mention a file.",
+      bestSetting: "Paste the project folder first, then @-mention the files that matter.",
+      action: "Gives the AI your project and pages without extra setup."
+    },
+    {
+      category: "AI Workspace & Agent",
+      name: "Review Bar & Files / Preview Panel",
+      purpose: "After the agent edits files, 'N files changed' lets you Review, Keep or Undo all. Files & preview shows the folder tree and a live preview of .md, .html, .svg and images.",
+      bestSetting: "Always glance at Review before Keep; use Undo all if the result is wrong.",
+      action: "Shows, accepts or reverts what the agent changed."
+    },
+    {
+      category: "AI Workspace & Agent",
+      name: "Permissions Shield",
+      purpose: "Read-only, Ask before changes, or Auto-apply file edits (on by default since v1.1.0). Shell commands always ask for approval.",
+      bestSetting: "Keep auto-apply on and use Undo all in the review bar if needed.",
+      action: "Sets permissions for this chat."
+    },
+    {
+      category: "Local Engine",
+      name: "Local Engine Folder (Browse / Use Folder / Reset Default)",
+      purpose: "One folder that holds bin (llama-server) and models (.gguf). Pick any folder, even on another drive; the app creates bin and models inside it.",
+      bestSetting: "Use a fast SSD with free space. Put llama-server in bin and your Qwen .gguf in models, then press Scan.",
+      action: "Switches where the built-in engine looks for its program and models."
+    },
+    {
+      category: "Script Automation",
+      name: "Live word-by-word output",
+      purpose: "Script and Scene Prompts type out while they are written (like Claude or ChatGPT). Scenes appear one by one with a 'Writing scene X of Y' line.",
+      bestSetting: "Set SCENES (or use Calc) before generating. Regen rewrites one scene for its own part of the story.",
+      action: "Shows live progress without a progress bar."
+    },
+    {
+      category: "Local Engine",
+      name: "Start & Activate Built-In Engine",
+      purpose: "Loads the selected .gguf model. Large models take minutes: the app waits 4-15 minutes by size and retries with a smaller context or fewer GPU layers if the GPU runs out of memory.",
+      bestSetting: "Qwen 2.5 14B Q4_K_M on a 16 GB GPU: GPU + CPU, -ngl 99, context 8192 (4096 if the GPU is busy).",
+      action: "Starts llama-server and shows progress and Engine Log."
     }
   ];
 

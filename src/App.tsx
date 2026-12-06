@@ -7,6 +7,9 @@ import { ApiKeyModal } from "./components/ApiKeyModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { TutorialGuideModal } from "./components/TutorialGuideModal";
 import { RenderingProgressBar } from "./components/RenderingProgressBar";
+import { TypedText } from "./components/TypedText";
+import { useTypewriter } from "./lib/useTypewriter";
+import { readSseEvents } from "./lib/sse";
 import { DesktopAIChatWorkspace, StudioTransferTarget } from "./components/DesktopAIChatWorkspace";
 import { isValidExternalHttpUrl } from "./lib/urlValidator";
 import { readApiError, copyText } from "./lib/api";
@@ -435,6 +438,11 @@ export default function App() {
   // Scene Prompt Generator States
   const [transcriptInput, setTranscriptInput] = useState("");
   const [numScenes, setNumScenes] = useState<number>(10);
+  // Text shown in the SCENES box. Kept separate so the field can be cleared and retyped (a number-only state snapped back to 1).
+  const [numScenesText, setNumScenesText] = useState<string>("10");
+  useEffect(() => {
+    setNumScenesText((prev) => (parseInt(prev, 10) === numScenes ? prev : String(numScenes)));
+  }, [numScenes]);
   const [promptLineCount, setPromptLineCount] = useState<number>(15);
   const contentCategory = topicNiche;
   const [storyboardFormat, setStoryboardFormat] = useState<"16:9" | "9:16" | "1:1" | "none">("16:9");
@@ -472,13 +480,16 @@ export default function App() {
     setCalcShotDuration(parsedShot);
 
     const { totalShots } = computeCalculatedShots(parsedMins, parsedSecs, parsedShot);
-    if (totalShots > 0) {
+    // Do not push half-typed values (an empty shot time counts as 1 second and would jump to 500 scenes).
+    if (totalShots > 0 && nextShotStr.trim() !== "" && nextMinsStr.trim() !== "") {
       setNumScenes(Math.min(500, totalShots));
     }
     setShotsAppliedFeedback(null);
   };
-  const [scenes, setScenes] = useState<Array<{ id: number; text: string; isEditing?: boolean; loading?: boolean }>>([]);
+  const [scenes, setScenes] = useState<Array<{ id: number; text: string; isEditing?: boolean; loading?: boolean; typing?: boolean; failed?: boolean }>>([]);
   const [scenesLoading, setScenesLoading] = useState(false);
+  const [sceneProgress, setSceneProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
+  const [sceneNotice, setSceneNotice] = useState<string | null>(null);
   const [greetingsPrefix, setGreetingsPrefix] = useState("Assalamualaikum");
   const [includeHooksBodyConclusion, setIncludeHooksBodyConclusion] = useState(true);
   const [customHook, setCustomHook] = useState("Kya aap jante hain?");
@@ -489,6 +500,14 @@ export default function App() {
   const [rawScript, setRawScript] = useState("");
   const [polishedScript, setPolishedScript] = useState("");
   const [loading, setLoading] = useState(false);
+  // Live word-by-word output of the script (Claude / ChatGPT style)
+  const [scriptAnimate, setScriptAnimate] = useState(false);
+  const [scriptStatus, setScriptStatus] = useState("");
+  const scriptTyper = useTypewriter(polishedScript, scriptAnimate);
+  useEffect(() => {
+    // Stop animating once generation is over and the typing has caught up, so saved text is never re-typed.
+    if (!loading && scriptAnimate && !scriptTyper.typing) setScriptAnimate(false);
+  }, [loading, scriptAnimate, scriptTyper.typing]);
   const [error, setError] = useState<string | null>(null);
 
   // Audio state
@@ -677,6 +696,8 @@ export default function App() {
     setLoading(true);
     setError(null);
     setPolishedScript("");
+    setScriptAnimate(true);
+    setScriptStatus("Connecting to the model...");
 
     const activeTransformation = forcedTransformation || transformation;
     if (forcedTransformation) {
@@ -707,6 +728,7 @@ export default function App() {
           tutorialTone,
           fastLiteMode,
           selectedCountries,
+          stream: true,
         }),
       });
 
@@ -714,16 +736,46 @@ export default function App() {
         throw new Error(await readApiError(response, "Failed to generate script."));
       }
 
-      const data = await response.json();
-      if (data.modelUsed) {
-        setLastModelUsed(data.modelUsed);
+      const applyFinal = (data: any) => {
+        if (data.modelUsed) {
+          setLastModelUsed(data.modelUsed);
+        }
+        const scriptsMap = data.polishedScripts || {};
+        setPolishedScript(data.polishedScript || scriptsMap[activeTransformation] || Object.values(scriptsMap)[0] || "");
+      };
+
+      const isStream = (response.headers.get("content-type") || "").includes("text/event-stream");
+      if (isStream) {
+        let streamed = "";
+        let finalData: any = null;
+        let streamError: string | null = null;
+        await readSseEvents(response, (ev) => {
+          if (ev.type === "delta" && typeof ev.text === "string") {
+            streamed += ev.text;
+            setPolishedScript(streamed);
+            setScriptStatus("Writing...");
+          } else if (ev.type === "status" && ev.stage === "adjusting") {
+            setScriptStatus(`Checking length (${ev.words} of ${ev.target} words)...`);
+          } else if (ev.type === "done") {
+            finalData = ev;
+          } else if (ev.type === "error") {
+            streamError = ev.error || "Script generation failed.";
+          }
+        });
+        if (streamError) throw new Error(streamError);
+        if (finalData) {
+          applyFinal(finalData);
+        } else if (!streamed.trim()) {
+          throw new Error("The connection closed before any text arrived. Check the model and try again.");
+        }
+      } else {
+        applyFinal(await response.json());
       }
-      const scriptsMap = data.polishedScripts || {};
-      setPolishedScript(data.polishedScript || scriptsMap[activeTransformation] || Object.values(scriptsMap)[0] || "");
     } catch (err: any) {
       setError(err.message || "An error occurred. Check your network or API keys.");
     } finally {
       setLoading(false);
+      setScriptStatus("");
     }
   };
 
@@ -1356,6 +1408,9 @@ export default function App() {
 
     setScenesLoading(true);
     setError(null);
+    setSceneNotice(null);
+    setScenes([]);
+    setSceneProgress({ done: 0, total: numScenes });
     try {
       const res = await fetch("/api/generate-scenes", {
         method: "POST",
@@ -1367,11 +1422,54 @@ export default function App() {
           category: contentCategory,
           format: storyboardFormat,
           promptLineCount,
+          stream: true,
         }),
       });
       if (!res.ok) throw new Error(await readApiError(res, "Failed to generate scenes."));
-      const data = await res.json();
-      setScenes(data.scenes || []);
+
+      const isStream = (res.headers.get("content-type") || "").includes("text/event-stream");
+      let summary: any = null;
+      let streamError: string | null = null;
+      if (isStream) {
+        await readSseEvents(res, (ev) => {
+          if (ev.type === "start") {
+            setSceneProgress({ done: 0, total: ev.total || numScenes });
+          } else if (ev.type === "scene" && ev.scene) {
+            setScenes((prev) => {
+              const next = prev.filter((sc) => sc.id !== ev.scene.id);
+              next.push({ id: ev.scene.id, text: ev.scene.text || "", typing: Boolean(ev.scene.text), failed: Boolean(ev.scene.failed) });
+              return next.sort((x, y) => x.id - y.id);
+            });
+            if (typeof ev.done === "number") setSceneProgress({ done: ev.done, total: ev.total || numScenes });
+          } else if (ev.type === "progress") {
+            setSceneProgress({ done: ev.done, total: ev.total });
+          } else if (ev.type === "done") {
+            summary = ev;
+          } else if (ev.type === "error") {
+            streamError = ev.error || "Scene generation failed.";
+          }
+        });
+      } else {
+        summary = await res.json();
+        setScenes((summary.scenes || []).map((sc: any) => ({ ...sc, typing: false })));
+      }
+      if (streamError) throw new Error(streamError);
+      if (!summary && !isStream) throw new Error("No scenes were returned.");
+      if (summary) {
+        const failed: number[] = Array.isArray(summary.failed) ? summary.failed : [];
+        const requested = summary.requested || numScenes;
+        const generated = typeof summary.generated === "number" ? summary.generated : requested - failed.length;
+        if (failed.length > 0) {
+          setSceneNotice(
+            `${generated} of ${requested} scenes were written. Scene${failed.length > 1 ? "s" : ""} ${failed.slice(0, 12).join(", ")}${failed.length > 12 ? "..." : ""} failed - press Regen on ${failed.length > 1 ? "them" : "it"}.`
+          );
+        }
+        // Final list is authoritative (keeps ids 1..N in order); keep the typing flag of scenes still being typed.
+        setScenes((prev) => {
+          const typingIds = new Set(prev.filter((sc) => sc.typing).map((sc) => sc.id));
+          return (summary.scenes || []).map((sc: any) => ({ ...sc, typing: typingIds.has(sc.id) && Boolean(sc.text) }));
+        });
+      }
     } catch (err: any) {
       setError(err.message || "Error generating scenes.");
     } finally {
@@ -1477,7 +1575,7 @@ export default function App() {
       if (!res.ok) throw new Error(await readApiError(res, "Failed to regenerate single scene."));
       const data = await res.json();
       setScenes((prev) =>
-        prev.map((s) => (s.id === id ? { ...s, text: data.sceneText, loading: false } : s))
+        prev.map((s) => (s.id === id ? { ...s, text: data.sceneText, loading: false, failed: false, typing: true } : s))
       );
     } catch (err: any) {
       alert("Error regenerating scene: " + err.message);
@@ -3688,27 +3786,7 @@ export default function App() {
                       </span>
                     </div>
                   )}
-                  {loading ? (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center p-6 space-y-4 glass-card" style={{ backgroundColor: isLight ? "rgba(255,255,255,0.92)" : "rgba(10,10,10,0.9)" }}>
-                      <Loader2 className="h-9 w-9 animate-spin" style={{ color: theme.accentColor }} />
-                      <div className="w-full max-w-md">
-                        <RenderingProgressBar
-                          active={loading}
-                          accentColor={theme.accentColor}
-                          secondaryAccentColor={theme.secondaryAccentColor}
-                          textColor={theme.textColorCode}
-                          isLight={theme.isLight}
-                          title="RENDERING"
-                          stages={[
-                            `Preparing ${transformation.toUpperCase()} script rules...`,
-                            "Rephrasing & diversifying voiceover prose...",
-                            "Checking exact word count & uniqueness...",
-                            "Delivering polished voiceover script...",
-                          ]}
-                        />
-                      </div>
-                    </div>
-                  ) : polishedScript ? (
+                  {(polishedScript || loading) ? (
                     <div
                       className={`space-y-4 select-text whitespace-pre-wrap ${
                         transformation === "urdu-writing"
@@ -3719,7 +3797,17 @@ export default function App() {
                       }`}
                       dir={["urdu-writing", "arabic", "farsi", "pashto", "sindhi", "hebrew"].includes(transformation) ? "rtl" : "ltr"}
                     >
-                      {polishedScript}
+                      {polishedScript ? (
+                        <TypedText text={polishedScript} animate={scriptAnimate} caretColor={theme.accentColor} />
+                      ) : (
+                        <span className="opacity-70 font-mono text-xs flex items-center gap-2" role="status" aria-live="polite">
+                          <span>{scriptStatus || "Starting..."}</span>
+                          <span aria-hidden="true" className="inline-block w-[2px] h-[1em] animate-pulse" style={{ backgroundColor: theme.accentColor }} />
+                        </span>
+                      )}
+                      {loading && polishedScript && scriptStatus && scriptStatus !== "Writing..." && (
+                        <div className="mt-3 text-[11px] font-mono opacity-70" role="status" aria-live="polite">{scriptStatus}</div>
+                      )}
                     </div>
                   ) : (
                     <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
@@ -3824,8 +3912,13 @@ export default function App() {
                       type="number"
                       min="1"
                       max="500"
-                      value={numScenes}
-                      onChange={(e) => setNumScenes(Math.min(500, Math.max(1, parseInt(e.target.value, 10) || 1)))}
+                      value={numScenesText}
+                      onChange={(e) => {
+                        setNumScenesText(e.target.value);
+                        const n = parseInt(e.target.value, 10);
+                        if (Number.isFinite(n) && n >= 1) setNumScenes(Math.min(500, n));
+                      }}
+                      onBlur={() => setNumScenesText(String(numScenes))}
                       className="bg-transparent w-10 text-[10px] font-mono focus:outline-none font-bold text-center"
                       style={{ color: theme.textColorCode }}
                     />
@@ -4022,6 +4115,11 @@ export default function App() {
                             </div>
                           </div>
 
+                          {totalShots > 500 && (
+                            <p className="text-[10px] font-bold text-amber-500" role="alert">
+                              {totalShots} shots are needed but the maximum is 500 scenes. Use a longer shot time or split the video into parts.
+                            </p>
+                          )}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                             <button
                               type="button"
@@ -4199,43 +4297,29 @@ export default function App() {
                   </div>
                 </div>
 
-                <RenderingProgressBar
-                  active={scenesLoading}
-                  compact
-                  accentColor={theme.accentColor}
-                  secondaryAccentColor={theme.secondaryAccentColor}
-                  textColor={theme.textColorCode}
-                  isLight={theme.isLight}
-                  title="STORYBOARDING"
-                  stages={[
-                    `Breaking script into ${numScenes} visual beats...`,
-                    `Writing ${promptLineCount}-line Veo 3 / Wan prompts...`,
-                    `Applying ${contentCategory} look & ${storyboardFormat} framing...`,
-                  ]}
-                />
-
                 {/* SCENES VIEWER */}
                 <div className="flex-1 overflow-y-auto p-4 space-y-4">
-                  {scenesLoading ? (
-                    <div className="h-full flex flex-col items-center justify-center space-y-4 px-4">
-                      <Loader2 className="h-9 w-9 animate-spin" style={{ color: theme.accentColor }} />
-                      <div className="w-full max-w-sm">
-                        <RenderingProgressBar
-                          active={scenesLoading}
-                          accentColor={theme.accentColor}
-                          secondaryAccentColor={theme.secondaryAccentColor}
-                          textColor={theme.textColorCode}
-                          isLight={theme.isLight}
-                          title="RENDERING SCENES"
-                          stages={[
-                            `Splitting transcript into ${numScenes} scenes...`,
-                            "Composing camera & lighting prompts...",
-                            "Finalizing cinematic storyboard...",
-                          ]}
-                        />
-                      </div>
+                  {(scenesLoading || sceneNotice) && (
+                    <div
+                      className="sticky top-0 z-10 -mt-1 mb-1 px-3 py-2 rounded-xl border text-[11px] font-mono font-bold flex items-center gap-2 backdrop-blur"
+                      style={{ backgroundColor: theme.cardBg, borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}
+                      role="status"
+                      aria-live="polite"
+                    >
+                      {scenesLoading ? (
+                        <>
+                          <Loader2 className="h-3.5 w-3.5 animate-spin shrink-0" style={{ color: theme.accentColor }} />
+                          <span>
+                            Writing scene {Math.min(sceneProgress.done + 1, sceneProgress.total || sceneProgress.done + 1)} of {sceneProgress.total || numScenes}
+                            {" "}({sceneProgress.done} done)
+                          </span>
+                        </>
+                      ) : (
+                        <span>{sceneNotice}</span>
+                      )}
                     </div>
-                  ) : scenes.length > 0 ? (
+                  )}
+                  {scenes.length > 0 ? (
                     scenes.map((scene) => (
                       <div
                         key={scene.id}
@@ -4289,7 +4373,25 @@ export default function App() {
                             <Loader2 className="h-7 w-7 animate-spin" style={{ color: theme.accentColor }} />
                             <p className="text-[10px] font-mono text-gray-400">Regenerating Scene with {promptLineCount} Lines...</p>
                           </div>
+                        ) : scene.typing && scene.text ? (
+                          <div
+                            className="glass-input w-full rounded-lg p-3 text-xs border leading-relaxed font-mono min-h-[220px] h-60 overflow-y-auto whitespace-pre-wrap"
+                            style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}
+                          >
+                            <TypedText
+                              text={scene.text}
+                              animate
+                              caretColor={theme.accentColor}
+                              onDone={() => setScenes((prev) => prev.map((x) => (x.id === scene.id ? { ...x, typing: false } : x)))}
+                            />
+                          </div>
                         ) : (
+                          <>
+                          {scene.failed && !scene.text && (
+                            <p className="text-[11px] font-mono font-bold text-red-400 mb-1.5" role="alert">
+                              This scene could not be written. Press Regen to try again.
+                            </p>
+                          )}
                           <textarea
                             value={scene.text}
                             onChange={(e) => handleEditSceneText(scene.id, e.target.value)}
@@ -4297,9 +4399,14 @@ export default function App() {
                             style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}
                             placeholder={`Scene ${scene.id} detailed ${promptLineCount}-line cinematic prompt...`}
                           />
+                          </>
                         )}
                       </div>
                     ))
+                  ) : scenesLoading ? (
+                    <div className="h-24 flex items-center justify-center text-[11px] font-mono opacity-70">
+                      Splitting the transcript into {numScenes} scenes and writing the first one...
+                    </div>
                   ) : (
                     <div className="h-full flex flex-col items-center justify-center text-center p-6 space-y-3">
                       <div className="h-12 w-12 rounded-2xl border border-dashed flex items-center justify-center text-gray-400 glass-card" style={{ borderColor: `${theme.accentColor}35`, color: theme.accentColor }}>

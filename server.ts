@@ -4,6 +4,9 @@ import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
 import { maskApiKey } from "./server/encryption.js";
+import { removeRepeatedContent, looksLooped } from "./server/textDedupe.ts";
+import { timestampDirective } from "./server/timestamps.ts";
+import { clampSceneCount, splitIntoBeats, pickBatchSize, chunkRanges, pickBatchScenes, normalizeSceneText } from "./server/sceneBatching.ts";
 import { validateSafeExternalUrl } from "./server/urlValidator.js";
 import {
   executeMultiProviderGeneration,
@@ -26,7 +29,9 @@ import {
   startModelDownload,
   cancelModelDownload,
   setCustomModelsDirectory,
+  setCustomEngineDirectory,
 } from "./server/localEngine.js";
+import { pickFolderNative } from "./server/workspace.ts";
 import {
   scanLinkedSkillFolders,
   addLinkedSkillFolder,
@@ -87,19 +92,9 @@ app.use((_req, res, next) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 const isElectron = Boolean(process.versions?.electron);
-const isCloudOrProductionServer = Boolean(
-  process.env.K_SERVICE ||
-    process.env.K_REVISION ||
-    process.env.CLOUD_RUN_JOB ||
-    process.env.NODE_ENV === "production" ||
-    fs.existsSync("/.dockerenv")
-);
-// Keep Electron and local desktop dev bound strictly to 127.0.0.1.
-// In Cloud Run, Docker containers, or standard `npm start` (NODE_ENV=production), bind 0.0.0.0
-// unless HOST is explicitly set (local desktop launchers pass HOST=127.0.0.1).
-const HOST = isElectron
-  ? "127.0.0.1"
-  : (process.env.HOST || "").trim() || (isCloudOrProductionServer ? "0.0.0.0" : "127.0.0.1");
+// The API has no login and can spend the user's API keys, so it only listens on this machine
+// unless the operator explicitly opts in (HOST=0.0.0.0, e.g. inside Docker).
+const HOST = isElectron ? "127.0.0.1" : (process.env.HOST || "").trim() || "127.0.0.1";
 const IS_LOOPBACK_ONLY = HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1";
 let httpServer: HttpServer | null = null;
 let serverStartPromise: Promise<HttpServer> | null = null;
@@ -301,15 +296,15 @@ function formatGeminiErrorMessage(err: any): string {
   const errStr = typeof err === "string" ? err : (err.message || JSON.stringify(err));
   
   if (errStr.includes("API_KEY_SERVICE_BLOCKED")) {
-    return "API Key Restriction Blocked: Your API key is restricted in Google Cloud Console and does not allow the 'Generative Language API', or has HTTP-referrer/IP restrictions blocking server requests. Please generate a new Gemini API key or update your key's API restrictions in Google Cloud Console.";
+    return "API Key Restriction Blocked: Your API key has restrictions that block the Gemini API (or HTTP-referrer/IP limits that block server requests). Create a new unrestricted key at https://aistudio.google.com/api-keys and paste it in Configure AI Provider.";
   }
   
   if (errStr.includes("API keys are not supported by this API")) {
-    return "API Key Configuration Error: The API key cannot access Generative Language API. Please ensure the Generative Language API is enabled in your Google Cloud project or configure a valid Gemini API key.";
+    return "API Key Configuration Error: This key cannot access the Gemini API. Create a Gemini API key at https://aistudio.google.com/api-keys and paste it in Configure AI Provider.";
   }
   
   if (errStr.includes("API_KEY_INVALID") || errStr.includes("API key not valid")) {
-    return "Invalid API Key: The provided API key is invalid or has been revoked. Please check your Gemini API key in Settings.";
+    return "Invalid API Key: The provided API key is invalid or has been revoked. Please check your Gemini API key, or create a new one at https://aistudio.google.com/api-keys.";
   }
 
   if (errStr.includes("RESOURCE_EXHAUSTED") || /\b429\b/.test(errStr)) {
@@ -322,7 +317,7 @@ function formatGeminiErrorMessage(err: any): string {
       const parsed = JSON.parse(jsonMatch[0]);
       if (parsed.error?.message) {
         if (parsed.error.details?.[0]?.reason === "API_KEY_SERVICE_BLOCKED") {
-          return "API Key Restriction Blocked: Your Google API key is restricted and does not allow the Generative Language API. Please generate an unrestricted Gemini API key or allow Generative Language API in Google Cloud Console.";
+          return "API Key Restriction Blocked: Your Google API key is restricted and does not allow the Generative Language API. Please create an unrestricted Gemini API key at https://aistudio.google.com/api-keys.";
         }
         return parsed.error.message;
       }
@@ -640,6 +635,36 @@ app.post("/api/local-engine/models-dir", writeRateLimiter, (req, res) => {
     return res.json({ success: true, status });
   } catch (err: any) {
     return res.status(400).json({ error: err?.message || "Invalid models directory path.", status: getLocalEngineStatus() });
+  }
+});
+
+// Engine folder = one folder that holds bin/ (llama-server) and models/ (.gguf). Pick it with the OS dialog or paste a path.
+app.post("/api/local-engine/engine-dir", writeRateLimiter, (req, res) => {
+  try {
+    const { directoryPath } = req.body || {};
+    const status = setCustomEngineDirectory(typeof directoryPath === "string" ? directoryPath : "");
+    return res.json({ success: true, status });
+  } catch (err: any) {
+    return res.status(400).json({ error: err?.message || "Invalid engine folder path.", status: getLocalEngineStatus() });
+  }
+});
+
+let enginePickerOpen = false;
+app.post("/api/local-engine/pick-folder", writeRateLimiter, async (req, res) => {
+  if (enginePickerOpen) return res.status(409).json({ error: "A folder dialog is already open." });
+  enginePickerOpen = true;
+  try {
+    const target = req.body?.target === "models" ? "models" : "engine";
+    const chosen = await pickFolderNative(
+      target === "models" ? "Select the folder that contains your .gguf models" : "Select the Local Engine folder (will hold bin and models)"
+    );
+    if (!chosen) return res.json({ cancelled: true, status: getLocalEngineStatus() });
+    const status = target === "models" ? setCustomModelsDirectory(chosen) : setCustomEngineDirectory(chosen);
+    return res.json({ success: true, status });
+  } catch (err: any) {
+    return res.status(err?.status || err?.statusCode || 400).json({ error: err?.message || "Could not open the folder dialog.", status: getLocalEngineStatus() });
+  } finally {
+    enginePickerOpen = false;
   }
 });
 
@@ -1047,6 +1072,27 @@ app.post("/api/generate", verifyUserAuth as express.RequestHandler, aiBurstLimit
     const modelToUse = req.body.model || "gemini-3.1-flash-lite";
     const providerConfig = req.providerConfig || resolveRequestProviderConfig(req, req.userApiKey);
 
+    // Optional live streaming (Server-Sent Events): the first draft is sent word by word, then the verified,
+    // de-duplicated final text replaces it. Without `stream: true` the route answers with plain JSON as before.
+    const wantsStream = req.body?.stream === true;
+    const genAbort = new AbortController();
+    res.on("close", () => {
+      if (!res.writableEnded) genAbort.abort();
+    });
+    let streaming = false;
+    const sendStreamEvent = (payload: Record<string, any>) => {
+      if (streaming && !res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+    };
+    if (wantsStream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      if (typeof res.flushHeaders === "function") res.flushHeaders();
+      streaming = true;
+      sendStreamEvent({ type: "start" });
+    }
+
     // Strictly enforce requested Script Length (especially short targets like 50 words)
     const rawWc = parseInt(String(wordCount ?? 300), 10);
     const targetWords = Number.isFinite(rawWc) && rawWc > 0
@@ -1210,6 +1256,10 @@ ${ctaRule}
 
 ${islamicInstruction}
 
+10. NO REPETITION (CRITICAL):
+    - Every sentence and every paragraph must say something NEW. Never repeat, restate, or re-paste a sentence or paragraph that already appeared earlier in the script.
+    - Each Body section must cover a DIFFERENT point. If you run out of new material before the word target, finish the Conclusion and stop - a slightly shorter script is far better than a repeated one.
+
 Ensure the output is strictly the polished script itself, completely ready to read or perform, containing zero meta-commentary, zero word-count notes, and zero "Sure, here is your script" preamble. Just output the final polished script.
 `;
 
@@ -1231,21 +1281,46 @@ ${rawScript}
 Ensure the output is 100% plagiarism-free, customized for a ${voicePersona} speaker, written in the "${transOpt}" format, strictly tailored for the target audience "${getTargetAudienceDirective(targetAudience).label}", ${nicheDirective.isAuto ? "automatically aligned to the topic/subject of the source script" : `following the "${nicheDirective.label}" niche`} and "${tutorialTone}" tone, respects the structure mode above, and hits the exact word count target of ${targetWords} words (${minWords}–${maxWords} words).
 `;
 
-      const genResult = await executeMultiProviderGeneration({
-        prompt,
-        systemInstruction,
-        model: modelToUse,
-        temperature: 0.78,
-        userAiClient: ai,
-        providerConfig,
-        fallbackApiKey: req.userApiKey,
-      });
+      // Local models get a token cap sized to the target so a looping model cannot repeat itself until the context is full.
+      const firstPassMaxTokens = Math.min(16000, Math.round(targetWords * 4.5) + 600);
+      const genResult = streaming
+        ? await executeMultiProviderChatStream(
+            {
+              messages: [{ role: "user", content: prompt }],
+              systemInstruction,
+              model: modelToUse,
+              temperature: 0.78,
+              maxTokens: firstPassMaxTokens,
+              userAiClient: ai,
+              providerConfig,
+              fallbackApiKey: req.userApiKey,
+              signal: genAbort.signal,
+            },
+            { onDelta: (text) => sendStreamEvent({ type: "delta", text }) }
+          )
+        : await executeMultiProviderGeneration({
+            prompt,
+            systemInstruction,
+            model: modelToUse,
+            temperature: 0.78,
+            maxTokens: firstPassMaxTokens,
+            userAiClient: ai,
+            providerConfig,
+            fallbackApiKey: req.userApiKey,
+          });
+      if (streaming && !genResult.text.trim()) {
+        throw new Error("The model returned an empty response. Check the selected model, then try again.");
+      }
 
-      let bestText = genResult.text.trim();
+      // Remove repeated paragraphs/sentences/headings (a common failure of small local models).
+      const cleanRepeats = (t: string): string => removeRepeatedContent(t).text;
+      let bestText = cleanRepeats(genResult.text.trim());
       let bestCount = countScriptWords(bestText);
 
       // Post-generation length verification & auto-correction pass (up to 2 passes for targets <= 2500 words)
-      if (targetWords <= 2500 && bestText && (bestCount < minWords || bestCount > maxWords)) {
+      const draftLooped = looksLooped(genResult.text);
+      if (targetWords <= 2500 && bestText && (bestCount < minWords || bestCount > maxWords) && !(draftLooped && bestCount < minWords)) {
+        sendStreamEvent({ type: "status", stage: "adjusting", words: bestCount, target: targetWords });
         for (let pass = 0; pass < 2; pass++) {
           if (bestCount >= minWords && bestCount <= maxWords) break;
           const isOver = bestCount > maxWords;
@@ -1264,6 +1339,7 @@ ${bestText}
 """
 
 Rewrite the draft keeping the exact same language (${selectedLangMeta.name}), voice persona, structure mode, and core message, ${isOver ? "tightly trimming extra words/sentences" : "smoothly expanding with relevant detail"} until the FINAL output has ${targetWords} words (between ${minWords} and ${maxWords} words total).
+ANTI-REPETITION: Never repeat or re-paste any sentence or paragraph. When expanding, add NEW facts, examples or explanations only. If you cannot add genuinely new material, stop slightly short of the target instead of repeating text.
 CRITICAL: Do NOT include word counts, notes, asterisks (*), markdown, or explanations. Output ONLY the edited script text itself.
 `;
           try {
@@ -1271,11 +1347,12 @@ CRITICAL: Do NOT include word counts, notes, asterisks (*), markdown, or explana
               prompt: adjustPrompt,
               model: modelToUse,
               temperature: 0.4,
+              maxTokens: Math.min(16000, Math.round(targetWords * 4.5) + 600),
               userAiClient: ai,
               providerConfig,
               fallbackApiKey: req.userApiKey,
             });
-            const candidate = adjusted.text.trim();
+            const candidate = cleanRepeats(adjusted.text.trim());
             if (candidate) {
               const candidateCount = countScriptWords(candidate);
               if (Math.abs(candidateCount - targetWords) < Math.abs(bestCount - targetWords)) {
@@ -1298,9 +1375,33 @@ CRITICAL: Do NOT include word counts, notes, asterisks (*), markdown, or explana
     try {
       generatedText = await generateForTransformation(selectedTransformation);
     } catch (err: any) {
+      if (genAbort.signal.aborted) {
+        if (!res.writableEnded) res.end();
+        return;
+      }
       logSafeError(`Error generating transformation "${selectedTransformation}":`, err);
       const provider = req.providerConfig?.provider || "gemini";
-      return res.status(500).json({ error: `Error generating transform: ${formatProviderErrorMessage(provider, err)}` });
+      const friendly = `Error generating transform: ${formatProviderErrorMessage(provider, err)}`;
+      if (streaming) {
+        sendStreamEvent({ type: "error", error: friendly });
+        res.end();
+        return;
+      }
+      return res.status(500).json({ error: friendly });
+    }
+
+    if (streaming) {
+      sendStreamEvent({
+        type: "done",
+        polishedScript: generatedText,
+        polishedScripts: { [selectedTransformation]: generatedText },
+        transformation: selectedTransformation,
+        modelUsed: modelToUse,
+        wordCountTarget: targetWords,
+        wordCountActual: countScriptWords(generatedText),
+      });
+      res.end();
+      return;
     }
 
     res.json({
@@ -1314,6 +1415,13 @@ CRITICAL: Do NOT include word counts, notes, asterisks (*), markdown, or explana
     });
   } catch (error: any) {
     logSafeError("Error in /api/generate:", error);
+    if (res.headersSent) {
+      if (!res.writableEnded) {
+        res.write(`data: ${JSON.stringify({ type: "error", error: "An unexpected error occurred during generation." })}\n\n`);
+        res.end();
+      }
+      return;
+    }
     res.status(500).json({ error: "An unexpected error occurred during generation." });
   }
 });
@@ -1347,24 +1455,26 @@ Tone/Vibe: "${(tutorialTone || "Warm Friendly Conversational").slice(0, 100)}"
 ${audienceInfo.directive}
 Adapt the vocabulary, sentence pacing, examples, and tone specifically for "${audienceInfo.label}". Write directly as clean raw content ready for voiceover and script transformation. Return ONLY the script text itself with no preamble or word count note.`,
       model: modelToUse,
+      maxTokens: Math.min(16000, Math.round(targetWords * 4.5) + 600),
       userAiClient: ai,
       providerConfig,
       fallbackApiKey: req.userApiKey,
     });
 
-    let bestTopicText = result.text.trim();
+    let bestTopicText = removeRepeatedContent(result.text.trim()).text;
     let bestTopicCount = countScriptWords(bestTopicText);
     if (targetWords <= 2500 && bestTopicText && (bestTopicCount < minWords || bestTopicCount > maxWords)) {
       try {
         const adjusted = await executeMultiProviderGeneration({
-          prompt: `Edit the following script draft (currently ${bestTopicCount} words) so it has EXACTLY ${targetWords} words (strictly between ${minWords} and ${maxWords} words total). Keep the same topic and tone. Return ONLY the final script text.\n\n"""\n${bestTopicText}\n"""`,
+          prompt: `Never repeat any sentence or paragraph; add only NEW material when expanding, and stop slightly short rather than repeat. Edit the following script draft (currently ${bestTopicCount} words) so it has EXACTLY ${targetWords} words (strictly between ${minWords} and ${maxWords} words total). Keep the same topic and tone. Return ONLY the final script text.\n\n"""\n${bestTopicText}\n"""`,
           model: modelToUse,
           temperature: 0.4,
+          maxTokens: Math.min(16000, Math.round(targetWords * 4.5) + 600),
           userAiClient: ai,
           providerConfig,
           fallbackApiKey: req.userApiKey,
         });
-        const candidate = adjusted.text.trim();
+        const candidate = removeRepeatedContent(adjusted.text.trim()).text;
         if (candidate && Math.abs(countScriptWords(candidate) - targetWords) < Math.abs(bestTopicCount - targetWords)) {
           bestTopicText = candidate;
         }
@@ -1563,8 +1673,21 @@ app.post("/api/parse-file", verifyUserAuth as express.RequestHandler, aiBurstLim
   }
 });
 
-// Divide Transcript into scenes and generate Text-to-Video prompts for each
+// Divide Transcript into scenes and generate Text-to-Video prompts for each.
+// The transcript is split into EXACTLY `numScenes` beats in code, then the model writes a few scenes per call.
+// Every batch is verified; missing scenes are retried one by one. With `stream: true` the scenes are sent as
+// Server-Sent Events as soon as each batch finishes, so the UI can type them out live.
 app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+  const abortController = new AbortController();
+  res.on("close", () => {
+    if (!res.writableEnded) abortController.abort();
+  });
+  const wantsStream = req.body?.stream === true;
+  let streaming = false;
+  const sendEvent = (payload: Record<string, any>) => {
+    if (streaming && !res.writableEnded) res.write(`data: ${JSON.stringify(payload)}\n\n`);
+  };
+
   try {
     const { transcript, numScenes, category, format, promptLineCount } = req.body;
     if (!transcript || typeof transcript !== "string" || !transcript.trim()) {
@@ -1573,13 +1696,15 @@ app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBur
     if (transcript.length > 100000) {
       return res.status(400).json({ error: "Transcript exceeds the maximum length limit of 100,000 characters." });
     }
-    const count = parseInt(numScenes) || 10;
+    const count = clampSceneCount(numScenes);
     const catInfo = resolveNicheDirective(category);
     const cat = catInfo.promptText;
     const linesCount = Math.min(50, Math.max(3, parseInt(promptLineCount) || 15));
 
     const ai = req.userAiClient!;
-    
+    const providerConfig = req.providerConfig || resolveRequestProviderConfig(req, req.userApiKey);
+    const modelToUse = req.body.model || "gemini-3.1-flash-lite";
+
     const formatInstruction = (format && format !== "none") ? `Ensure the scenes and video prompts are strictly designed and described for a ${format === "16:9" ? "Horizontal (16:9) widescreen landscape" : format === "9:16" ? "Vertical (9:16) portrait format (for Shorts/Reels/TikTok)" : "Square (1:1) format"} aspect ratio. Incorporate appropriate framing, blocking, camera movement guidelines, and vertical/horizontal composition descriptions that match this specific format (e.g., center framing and close-ups for 9:16, wide panoramic views and cinematic horizon lines for 16:9).` : "";
 
     const isIslamic = (cat && cat.toLowerCase().includes("islamic")) || 
@@ -1592,12 +1717,49 @@ app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBur
    - Visual descriptions should reflect a respectful, peaceful, and clean Islamic environment (e.g., beautiful Islamic architectures, mosques, clean peaceful homes, or serene natural backgrounds).
 ` : "";
 
-    const prompt = `
+    const beats = splitIntoBeats(transcript, count);
+    const isLocal = providerConfig.provider === "local";
+    const batchSize = pickBatchSize(linesCount, isLocal);
+    const ranges = chunkRanges(count, batchSize);
+
+    const jsonSchema = {
+      type: Type.OBJECT,
+      properties: {
+        scenes: {
+          type: Type.ARRAY,
+          items: {
+            type: Type.OBJECT,
+            properties: { id: { type: Type.INTEGER }, text: { type: Type.STRING } },
+            required: ["id", "text"],
+          },
+        },
+      },
+      required: ["scenes"],
+    };
+
+    const results: string[] = new Array(count).fill("");
+    const storyAnchor = transcript.replace(/\s+/g, " ").trim().slice(0, 1200);
+
+    const buildBatchPrompt = (indexes: number[]) => {
+      const first = indexes[0];
+      const prev = first > 0 ? results[first - 1] : "";
+      const beatList = indexes
+        .map((i) => `SCENE ${i + 1} of ${count} - transcript part:\n"""\n${beats[i] || "(continue the story naturally from the previous scene)"}\n"""`)
+        .join("\n\n");
+      return `
 You are an award-winning cinematic director and AI prompt engineer specializing in Text-to-Video models (Veo 3, Wan 2.2, Sora).
-Your task is to:
-1. Read the provided TRANSCRIPT below.
-2. Divide it logically into exactly ${count} chronological scenes.
-3. For each scene, write one highly cinematic, extremely detailed, and professional Text-to-Video generation prompt in English.
+You are writing a ${count}-scene storyboard. Right now write ONLY scene${indexes.length > 1 ? "s" : ""} ${indexes.map((i) => i + 1).join(", ")}.
+
+STORY OVERVIEW (for consistency of characters, setting and style):
+"""
+${storyAnchor}
+"""
+${prev ? `\nPREVIOUS SCENE (${first}) - continue from it with the same characters and look:\n"""\n${prev.slice(0, 700)}\n"""\n` : ""}
+Each scene below covers exactly the transcript part shown. Write one highly cinematic, extremely detailed, professional Text-to-Video generation prompt in English for each, in the same order:
+
+${beatList}
+
+PROMPT FORMAT:
    CRITICAL PROMPT DEPTH & LINE COUNT REQUIREMENT:
    The user explicitly configured PROMPT LINES = ${linesCount}.
    Therefore, the "text" for EACH scene MUST consist of EXACTLY ${linesCount} distinct descriptive lines (separated by newline line breaks \\n).
@@ -1618,7 +1780,8 @@ Your task is to:
    - Line 14: Cinematic composition rules (e.g. rule of thirds, leading lines, golden ratio framing).
    - Line 15 (and additional lines up to ${linesCount}): Shutter angle, motion blur simulation, and photorealistic 8K render finish.
 
-4. Each scene prompt must:
+
+Each scene prompt must:
    - Be optimized for modern video generators like Veo 3 and Wan 2.2.
    - Be EXACTLY aligned with the category field: "${cat}". Do not deviate or add unrelated themes.
    - ${formatInstruction}
@@ -1627,59 +1790,115 @@ Your task is to:
    - Maintain perfect character, environment, and visual consistency across all scenes.
    - Provide clean multi-line text separated by newlines (\\n) with exactly ${linesCount} lines of content. Do NOT include "Scene X:" label or "Line N:" numerical prefixes inside the "text" field itself.
 
-TRANSCRIPT:
-"""
-${transcript}
-"""
-
-You MUST output exactly ${count} scenes. Return the output as a JSON object matching this schema:
+Return ONLY a JSON object with exactly ${indexes.length} scene${indexes.length > 1 ? "s" : ""}, in order (use the real scene numbers as id):
 {
   "scenes": [
-    {
-      "id": 1,
-      "text": "Line 1 visual description...\\nLine 2 camera lens...\\n...\\nLine ${linesCount} finish..."
-    }
+    { "id": ${first + 1}, "text": "Line 1...\\nLine 2...\\n...\\nLine ${linesCount}..." }
   ]
 }
 `;
-
-    const providerConfig = req.providerConfig || resolveRequestProviderConfig(req, req.userApiKey);
-    const jsonSchema = {
-      type: Type.OBJECT,
-      properties: {
-        scenes: {
-          type: Type.ARRAY,
-          items: {
-            type: Type.OBJECT,
-            properties: {
-              id: { type: Type.INTEGER },
-              text: { type: Type.STRING }
-            },
-            required: ["id", "text"]
-          }
-        }
-      },
-      required: ["scenes"]
     };
 
-    const genResult = await executeMultiProviderGeneration({
-      prompt,
-      responseMimeType: "application/json",
-      jsonSchema,
-      model: req.body.model || "gemini-3.1-flash-lite",
-      userAiClient: ai,
-      providerConfig,
-      fallbackApiKey: req.userApiKey,
-    });
+    const generateIndexes = async (indexes: number[]): Promise<string[]> => {
+      const out = await executeMultiProviderGeneration({
+        prompt: buildBatchPrompt(indexes),
+        responseMimeType: "application/json",
+        jsonSchema,
+        model: modelToUse,
+        temperature: 0.7,
+        userAiClient: ai,
+        providerConfig,
+        fallbackApiKey: req.userApiKey,
+        maxTokens: isLocal ? 6144 : undefined,
+      });
+      return pickBatchScenes(extractJsonObject(out.text), indexes.length);
+    };
 
-    const parsedScenes = extractJsonObject(genResult.text);
-    const data = Array.isArray(parsedScenes?.scenes) ? parsedScenes : { scenes: [] };
+    if (wantsStream) {
+      res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
+      res.setHeader("Cache-Control", "no-cache, no-transform");
+      res.setHeader("Connection", "keep-alive");
+      res.setHeader("X-Accel-Buffering", "no");
+      if (typeof res.flushHeaders === "function") res.flushHeaders();
+      streaming = true;
+    }
+    sendEvent({ type: "start", total: count, batchSize });
 
-    res.json(data);
+    const failedIds: number[] = [];
+    let doneCount = 0;
+    const publish = (i: number) => {
+      doneCount++;
+      sendEvent({ type: "scene", scene: { id: i + 1, text: results[i] }, done: doneCount, total: count });
+    };
+    let firstError: any = null;
+
+    for (const [start, end] of ranges) {
+      if (abortController.signal.aborted) break;
+      const indexes = Array.from({ length: end - start }, (_, k) => start + k);
+      let got: string[] = [];
+      try {
+        got = await generateIndexes(indexes);
+      } catch (err: any) {
+        // Auth / quota / connection problems will not fix themselves: stop on the very first batch.
+        if (start === 0 && doneCount === 0) throw err;
+        firstError = firstError || err;
+        logSafeError("Scene batch warning:", err);
+      }
+      const missing: number[] = [];
+      indexes.forEach((idx, k) => {
+        if (got[k]) {
+          results[idx] = got[k];
+          publish(idx);
+        } else {
+          missing.push(idx);
+        }
+      });
+      // Retry what the model skipped, one scene at a time (up to 2 tries each).
+      for (const idx of missing) {
+        if (abortController.signal.aborted) break;
+        let text = "";
+        for (let attempt = 0; attempt < 2 && !text; attempt++) {
+          try {
+            text = (await generateIndexes([idx]))[0] || "";
+          } catch (err: any) {
+            firstError = firstError || err;
+            logSafeError("Scene retry warning:", err);
+          }
+        }
+        if (text) {
+          results[idx] = text;
+          publish(idx);
+        } else {
+          failedIds.push(idx + 1);
+          sendEvent({ type: "scene", scene: { id: idx + 1, text: "", failed: true }, done: doneCount, total: count });
+        }
+      }
+      sendEvent({ type: "progress", done: doneCount, total: count });
+    }
+
+    const scenes = results.map((text, i) => ({ id: i + 1, text, ...(text ? {} : { failed: true }) }));
+    const summary = { scenes, requested: count, generated: count - failedIds.length, failed: failedIds };
+    if (streaming) {
+      sendEvent({ type: "done", ...summary });
+      res.end();
+      return;
+    }
+    return res.json(summary);
   } catch (error: any) {
-    logSafeError("Error in /api/generate-scenes:", error);
+    if (abortController.signal.aborted) {
+      if (!res.writableEnded) res.end();
+      return;
+    }
     const provider = req.providerConfig?.provider || "gemini";
-    res.status(500).json({ error: formatProviderErrorMessage(provider, error) });
+    const friendly = formatProviderErrorMessage(provider, error);
+    if (streaming) {
+      logSafeError("Error in /api/generate-scenes:", error);
+      sendEvent({ type: "error", error: friendly });
+      if (!res.writableEnded) res.end();
+      return;
+    }
+    logSafeError("Error in /api/generate-scenes:", error);
+    res.status(500).json({ error: friendly });
   }
 });
 
@@ -1706,6 +1925,10 @@ app.post("/api/regenerate-scene", verifyUserAuth as express.RequestHandler, aiBu
 ` : "";
 
     const sceneNicheInfo = resolveNicheDirective(category);
+    // Same split the storyboard generator uses, so a regenerated scene covers exactly its own part of the story.
+    const regenTotal = clampSceneCount(totalScenes, 1);
+    const regenIndex = Math.min(regenTotal, Math.max(1, parseInt(sceneNumber) || 1)) - 1;
+    const regenBeat = typeof transcript === "string" && transcript.trim() ? splitIntoBeats(transcript, regenTotal)[regenIndex] || "" : "";
     const prompt = `
 You are an expert AI prompt engineer specializing in cinematic Text-to-Video models.
 Regenerate Scene ${sceneNumber} out of ${totalScenes} for a storyboard with content category: "${sceneNicheInfo.promptText}".
@@ -1718,9 +1941,14 @@ CRITICAL PROMPT DEPTH & LINE COUNT REQUIREMENT:
 The user explicitly configured PROMPT LINES = ${linesCount}.
 The regenerated prompt MUST consist of EXACTLY ${linesCount} distinct descriptive lines separated by newline breaks (\\n), exhaustively detailing every cinematic aspect (subject action, lens angle, camera trajectory, lighting setup, color palette, atmospheric particles, micro-gestures, textures, depth of field, and compositional rules).
 
-Overall Transcript:
+THE PART OF THE TRANSCRIPT THIS SCENE MUST SHOW (scene ${sceneNumber} of ${totalScenes}):
 """
-${transcript}
+${regenBeat || "(use the overall transcript below to decide which part belongs to this scene)"}
+"""
+
+Overall Transcript (for story, characters and style consistency only):
+"""
+${typeof transcript === "string" ? transcript.slice(0, 6000) : ""}
 """
 
 Previous scene prompt (for reference/improvement):
@@ -1739,7 +1967,11 @@ Output ONLY the ${linesCount} lines of descriptive text itself with NO "Scene X:
       fallbackApiKey: req.userApiKey,
     });
 
-    res.json({ sceneText: genResult.text });
+    const cleanedScene = normalizeSceneText(genResult.text);
+    if (!cleanedScene) {
+      return res.status(502).json({ error: "The model returned an empty scene. Try again or pick another model." });
+    }
+    res.json({ sceneText: cleanedScene });
   } catch (error: any) {
     logSafeError("Error in /api/regenerate-scene:", error);
     const provider = req.providerConfig?.provider || "gemini";
@@ -1806,8 +2038,8 @@ Strict Requirements:
      * Instead, frame all description insights safely and educationally, focusing on healthy habit discussions, scientific curiosity, educational exploration, and general lifestyle awareness. Use cautious, compliant, and supportive terminology.
 3. "timestamps": (If YES) Chronological list of timestamps outlining the video progression.
    - Automatically detect topic shifts from the transcript.
-   - Provide between 8 to 12 chronological chapters starting at "00:00".
-   - Estimate the timestamp times proportionally based on the transcript's logical progression and total duration of "${videoDuration || "10:00"}".
+   - Provide between 8 to 12 chronological chapters starting at "00:00" (fewer only if the video is very short).
+   - Base the times on the transcript's logical progression and the total duration of "${videoDuration || "10:00"}".${timestampDirective(transcript, videoDuration)}
    - Each timestamp must be an object with keys: "time" (e.g., "02:14") and "label" (e.g., "Topic Shift Label").
 4. "hashtags": (If YES) Exactly 15 high-ranking YouTube hashtags, each starting with the '#' symbol.
 5. "tags": (If YES) Exactly 15 highly-optimized SEO tags, returned as an array of comma-separated keyword strings.
@@ -2331,7 +2563,7 @@ Return the output in the "description" key.`;
         required: ["description"]
       };
     } else if (field === "timestamps") {
-      fieldPrompt = `Generate video timestamps outlining the video progression based on the provided Video Duration of "${videoDuration || "10:00"}" and this transcript:
+      fieldPrompt = `Generate video timestamps outlining the video progression based on the provided Video Duration of "${videoDuration || "10:00"}" and this transcript:${timestampDirective(typeof transcript === "string" ? transcript : "", videoDuration)}
 """
 ${transcript}
 """
@@ -2781,7 +3013,7 @@ export async function setupServer(): Promise<HttpServer> {
         const displayHost = HOST === "0.0.0.0" ? "localhost" : HOST;
         const appUrl = `http://${displayHost}:${PORT}`;
         console.log(
-          `Server running at http://${HOST}:${PORT} with environment ${process.env.NODE_ENV || "development"}${
+          `Server running at ${appUrl} with environment ${process.env.NODE_ENV || "development"}${
             isElectron ? " (Electron)" : ""
           }`
         );

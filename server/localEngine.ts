@@ -10,6 +10,35 @@ export const LOCAL_ENGINE_BIN_DIR = path.resolve(LOCAL_ENGINE_ROOT, "bin");
 export const LOCAL_ENGINE_MODELS_DIR = path.resolve(LOCAL_ENGINE_ROOT, "models");
 export const LOCAL_ENGINE_CONFIG_PATH = path.resolve(LOCAL_ENGINE_ROOT, "config.json");
 
+/**
+ * The engine folder is the one place that holds `bin/` (llama-server + DLLs) and `models/` (.gguf files).
+ * By default it is `<app>/local-engine`; the user can point it at any folder (another drive, a shared AI folder...).
+ * config.json always stays in the default folder so the choice survives restarts.
+ */
+export function getEngineRootDir(): string {
+  const cfg = readLocalEngineConfig();
+  const candidate = (cfg.customEngineDir || process.env.LOCAL_ENGINE_DIR || "").trim();
+  if (candidate) {
+    const resolved = resolveUserDirectoryInput(candidate);
+    try {
+      if (resolved && fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) return resolved;
+    } catch {
+      // fall through to the default folder
+    }
+  }
+  return LOCAL_ENGINE_ROOT;
+}
+export function getEngineBinDir(): string {
+  return path.resolve(getEngineRootDir(), "bin");
+}
+export function getDefaultModelsDir(): string {
+  return path.resolve(getEngineRootDir(), "models");
+}
+export function getCustomEngineDir(): string | null {
+  const root = getEngineRootDir();
+  return root === LOCAL_ENGINE_ROOT ? null : root;
+}
+
 export type ComputeMode = "gpu" | "cpu";
 
 export interface DetectedModelFile {
@@ -65,6 +94,7 @@ export interface EngineStartupProgress {
 
 export interface LocalEngineStatus {
   rootDir: string;
+  customEngineDir: string | null;
   binDir: string;
   modelsDir: string;
   defaultModelsDir: string;
@@ -135,6 +165,15 @@ export const QWEN_MODEL_CATALOG: QwenModelCatalogItem[] = [
     description: "Best balance of creativity, Urdu/English fluency, and JSON reliability.",
   },
   {
+    id: "qwen2.5-14b-q4km",
+    name: "Qwen 2.5 14B Instruct (Q4_K_M)",
+    fileName: "Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+    sizeLabel: "~9.0 GB",
+    ramRequirement: "12-16 GB VRAM (use context 8192 or lower on a 16 GB card)",
+    url: "https://huggingface.co/bartowski/Qwen2.5-14B-Instruct-GGUF/resolve/main/Qwen2.5-14B-Instruct-Q4_K_M.gguf",
+    description: "Highest quality Qwen that still fits a 16 GB GPU. Loading takes a few minutes the first time.",
+  },
+  {
     id: "qwen3-8b-q4km",
     name: "Qwen 3 8B (Q4_K_M)",
     fileName: "Qwen3-8B-Q4_K_M.gguf",
@@ -188,7 +227,7 @@ function inspectLogForProgressAndErrors(cleaned: string): void {
   // Detect common llama-server runtime errors early for clear UI diagnostics
   if (/out of memory|failed to allocate|vk::OutOfDeviceMemory|CUDA error.*out of memory|not enough memory|unable to allocate buffer/i.test(cleaned)) {
     lastError =
-      "Out of GPU VRAM or system RAM while loading the model. Switch to 'CPU Only (-ngl 0)', lower Context Size to 4096, or choose a smaller Q4_K_M model.";
+      "Out of GPU VRAM or system RAM while loading the model. The app retries automatically with a smaller context and fewer GPU layers; if it still fails, close other GPU apps, lower Context Size to 4096, use CPU Only (-ngl 0), or choose a smaller Q4_K_M model.";
   } else if (/invalid magic|failed to load model|unknown model architecture|gguf_init_from_file.*failed|not a valid gguf/i.test(cleaned)) {
     lastError =
       "Failed to parse GGUF model file (it may be incomplete, corrupted, or unsupported). Try re-downloading the .gguf file.";
@@ -275,14 +314,15 @@ function ingestProcessChunk(chunk: Buffer): void {
 
 export function ensureLocalEngineDirs(): void {
   try {
-    fs.mkdirSync(LOCAL_ENGINE_BIN_DIR, { recursive: true });
-    fs.mkdirSync(LOCAL_ENGINE_MODELS_DIR, { recursive: true });
+    fs.mkdirSync(getEngineBinDir(), { recursive: true });
+    fs.mkdirSync(getDefaultModelsDir(), { recursive: true });
   } catch (err) {
     console.warn("Could not initialize local-engine directories:", err);
   }
 }
 
 interface LocalEngineDiskConfig {
+  customEngineDir?: string | null;
   customModelsDir?: string | null;
 }
 
@@ -343,7 +383,45 @@ export function getCustomModelsDir(): string | null {
 }
 
 export function getActiveModelsDir(): string {
-  return getCustomModelsDir() || LOCAL_ENGINE_MODELS_DIR;
+  return getCustomModelsDir() || getDefaultModelsDir();
+}
+
+/**
+ * Choose the engine folder. It must be an existing folder; `bin/` and `models/` are created inside it when missing,
+ * so the user can simply create/pick an empty folder and drop llama.cpp + .gguf files into the two sub-folders.
+ * An empty path switches back to the default `local-engine` folder.
+ */
+export function setCustomEngineDirectory(rawDirPath: string): LocalEngineStatus {
+  const trimmed = (rawDirPath || "").trim();
+  const cfg = readLocalEngineConfig();
+  if (!trimmed) {
+    delete cfg.customEngineDir;
+    writeLocalEngineConfig(cfg);
+    ensureLocalEngineDirs();
+    return getLocalEngineStatus();
+  }
+  const resolved = resolveUserDirectoryInput(trimmed);
+  if (!resolved || !fs.existsSync(resolved)) {
+    throw new Error(`Folder does not exist: "${resolved || trimmed}". Create it first or pick an existing folder.`);
+  }
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(resolved);
+  } catch (err: any) {
+    throw new Error(`Unable to read folder "${resolved}": ${err?.message || "access denied"}`);
+  }
+  if (!stat.isDirectory()) {
+    throw new Error(`"${resolved}" is a file, not a folder.`);
+  }
+  try {
+    fs.mkdirSync(path.join(resolved, "bin"), { recursive: true });
+    fs.mkdirSync(path.join(resolved, "models"), { recursive: true });
+  } catch (err: any) {
+    throw new Error(`Could not create bin/ and models/ inside "${resolved}": ${err?.message || "permission denied"}`);
+  }
+  cfg.customEngineDir = resolved;
+  writeLocalEngineConfig(cfg);
+  return getLocalEngineStatus();
 }
 
 export function setCustomModelsDirectory(rawDirPath: string): LocalEngineStatus {
@@ -422,7 +500,7 @@ export function findEngineBinary(): string | null {
 
   // Search bin/ first, then root local-engine/ (excluding models/)
   const binMatches = findFilesRecursive(
-    LOCAL_ENGINE_BIN_DIR,
+    getEngineBinDir(),
     (name) => targetNames.includes(name.toLowerCase()),
     3
   );
@@ -436,12 +514,13 @@ export function findEngineBinary(): string | null {
   }
 
   // Fallback check if user extracted directly inside local-engine/
-  const rootEntries = fs.existsSync(LOCAL_ENGINE_ROOT)
-    ? fs.readdirSync(LOCAL_ENGINE_ROOT, { withFileTypes: true })
+  const engineRoot = getEngineRootDir();
+  const rootEntries = fs.existsSync(engineRoot)
+    ? fs.readdirSync(engineRoot, { withFileTypes: true })
     : [];
   for (const entry of rootEntries) {
     if (entry.name === "models" || entry.name === "bin") continue;
-    const p = path.join(LOCAL_ENGINE_ROOT, entry.name);
+    const p = path.join(engineRoot, entry.name);
     if (entry.isFile() && targetNames.includes(entry.name.toLowerCase())) {
       return p;
     }
@@ -487,16 +566,17 @@ export function getLocalEngineStatus(): LocalEngineStatus {
   const binaryPath = findEngineBinary();
   const models = listDetectedModels();
   const customModelsDir = getCustomModelsDir();
-  const activeModelsDir = customModelsDir || LOCAL_ENGINE_MODELS_DIR;
+  const activeModelsDir = customModelsDir || getDefaultModelsDir();
 
   return {
-    rootDir: LOCAL_ENGINE_ROOT,
-    binDir: LOCAL_ENGINE_BIN_DIR,
+    rootDir: getEngineRootDir(),
+    customEngineDir: getCustomEngineDir(),
+    binDir: getEngineBinDir(),
     modelsDir: activeModelsDir,
-    defaultModelsDir: LOCAL_ENGINE_MODELS_DIR,
+    defaultModelsDir: getDefaultModelsDir(),
     customModelsDir,
     binaryFound: Boolean(binaryPath),
-    binaryPath: binaryPath ? path.relative(LOCAL_ENGINE_ROOT, binaryPath).replace(/\\/g, "/") : null,
+    binaryPath: binaryPath ? path.relative(getEngineRootDir(), binaryPath).replace(/\\/g, "/") : null,
     binaryName: binaryPath ? path.basename(binaryPath) : null,
     models,
     processState,
@@ -614,37 +694,136 @@ export async function startLocalEngine(options: {
     latestLog: null,
   };
 
+  const modelBytes = (() => {
+    try {
+      return fs.statSync(resolvedModelPath).size;
+    } catch {
+      return 0;
+    }
+  })();
+
+  detectedLayerCount = null;
+  spawnEngine({
+    binaryPath,
+    modelPath: resolvedModelPath,
+    mode,
+    gpuLayers,
+    ctxSize,
+    port,
+    threads,
+    modelBytes,
+    retryLevel: 0,
+  });
+
+  if (options.waitForHealthy === false) {
+    // Non-blocking start so the frontend can immediately poll live loading progress & logs
+    return getLocalEngineStatus();
+  }
+
+  // Blocking start: follow the engine through any automatic low-memory retries until it settles.
+  while (processState === "starting") {
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (processState === "running") {
+    return getLocalEngineStatus();
+  }
+  throw new Error(lastError || "Built-in engine exited during startup. Check logs or switch between GPU and CPU mode.");
+}
+
+interface SpawnParams {
+  binaryPath: string;
+  modelPath: string;
+  mode: ComputeMode;
+  gpuLayers: number;
+  ctxSize: number;
+  port: number;
+  threads: number;
+  modelBytes: number;
+  retryLevel: number;
+}
+
+let detectedLayerCount: number | null = null;
+
+/**
+ * How long a model may take to load before we give up. Big GGUF files (a 14B Q4 is ~9 GB) can easily need
+ * several minutes on a normal disk, so the limit grows with the file size instead of a fixed 90 seconds.
+ */
+export function startupTimeoutMs(modelBytes: number): number {
+  const gb = Math.max(0, modelBytes) / (1024 * 1024 * 1024);
+  return Math.round(Math.min(15 * 60_000, Math.max(4 * 60_000, 120_000 + gb * 45_000)));
+}
+
+const LOW_MEMORY_RE = /out of memory|failed to allocate|OutOfDeviceMemory|OutOfHostMemory|unable to allocate|not enough memory|cudaMalloc failed|ErrorOutOfDeviceMemory/i;
+
+/**
+ * Gentler settings for a retry after an out-of-memory failure:
+ *  retry 1 -> context capped at 4096 (the KV cache shrinks a lot)
+ *  retry 2 -> only ~65% of the layers on the GPU (rest in RAM), context 4096
+ */
+export function lowMemoryFallback(
+  level: number,
+  current: { gpuLayers: number; ctxSize: number },
+  layerCount: number | null
+): { gpuLayers: number; ctxSize: number } | null {
+  if (level === 0) {
+    return { gpuLayers: current.gpuLayers, ctxSize: Math.min(current.ctxSize, 4096) };
+  }
+  if (level === 1) {
+    const total = layerCount && layerCount > 0 ? layerCount : 40;
+    const onGpu = current.gpuLayers >= 999 || current.gpuLayers > total ? total : current.gpuLayers;
+    return { gpuLayers: Math.max(1, Math.floor(onGpu * 0.65)), ctxSize: Math.min(current.ctxSize, 4096) };
+  }
+  return null;
+}
+
+function spawnEngine(p: SpawnParams): void {
   const args: string[] = [
     "-m",
-    resolvedModelPath,
+    p.modelPath,
     "--host",
     "127.0.0.1",
     "--port",
-    String(port),
+    String(p.port),
     "-ngl",
-    String(gpuLayers),
+    String(p.gpuLayers),
     "-c",
-    String(ctxSize),
+    String(p.ctxSize),
+    // One slot only: newer llama-server builds default to 4 parallel slots, which multiplies the KV cache
+    // memory and splits the context window into four small pieces.
+    "-np",
+    "1",
     "--alias",
-    path.basename(resolvedModelPath),
+    path.basename(p.modelPath),
   ];
 
-  if (Number.isFinite(threads) && threads >= 1 && threads <= 128) {
-    args.push("-t", String(Math.floor(threads)));
+  if (Number.isFinite(p.threads) && p.threads >= 1 && p.threads <= 128) {
+    args.push("-t", String(Math.floor(p.threads)));
   }
 
-  appendLog(`[Launcher] Starting ${path.basename(binaryPath)} in ${mode.toUpperCase()} mode (-ngl ${gpuLayers}, ctx ${ctxSize}) on port ${port}...`);
+  appendLog(
+    `[Launcher] Starting ${path.basename(p.binaryPath)} in ${p.mode.toUpperCase()} mode (-ngl ${p.gpuLayers}, ctx ${p.ctxSize}) on port ${p.port}${
+      p.retryLevel > 0 ? ` (automatic low-memory retry ${p.retryLevel})` : ""
+    }...`
+  );
 
-  const child = spawn(binaryPath, args, {
-    cwd: path.dirname(binaryPath),
+  const child = spawn(p.binaryPath, args, {
+    cwd: path.dirname(p.binaryPath),
     windowsHide: true,
     stdio: ["ignore", "pipe", "pipe"],
   });
 
   engineProcess = child;
+  activeGpuLayers = p.gpuLayers;
+  activeContextSize = p.ctxSize;
 
-  child.stdout?.on("data", ingestProcessChunk);
-  child.stderr?.on("data", ingestProcessChunk);
+  const onChunk = (chunk: Buffer) => {
+    const text = chunk.toString("utf8");
+    const m = text.match(/n_layer\s*=\s*(\d+)/i);
+    if (m) detectedLayerCount = Number(m[1]);
+    ingestProcessChunk(chunk);
+  };
+  child.stdout?.on("data", onChunk);
+  child.stderr?.on("data", onChunk);
 
   child.on("error", (err) => {
     lastError = `Failed to launch engine binary: ${err.message}`;
@@ -660,54 +839,70 @@ export async function startLocalEngine(options: {
   });
 
   child.on("exit", (code, signal) => {
-    if (engineProcess === child) {
-      engineProcess = null;
-      if (processState !== "stopped") {
-        if (code !== 0) {
-          lastError =
-            lastError ||
-            `Engine exited unexpectedly (code ${code ?? signal}). Try switching to CPU Only (-ngl 0) if GPU VRAM/Vulkan drivers are incompatible.`;
-          processState = "error";
+    if (engineProcess !== child) return;
+    engineProcess = null;
+    if (processState === "stopped") {
+      appendLog(`[Launcher] Engine stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).`);
+      return;
+    }
+    if (code !== 0) {
+      // Out of memory while loading? Retry automatically with a smaller footprint instead of giving up.
+      const wasStarting = processState === "starting";
+      const oom = LOW_MEMORY_RE.test(lastError || "") || logBuffer.slice(-25).some((l) => LOW_MEMORY_RE.test(l));
+      if (wasStarting && oom && p.mode === "gpu") {
+        const next = lowMemoryFallback(p.retryLevel, { gpuLayers: p.gpuLayers, ctxSize: p.ctxSize }, detectedLayerCount);
+        if (next) {
+          appendLog(
+            `[Launcher] The GPU ran out of memory while loading. Retrying with -ngl ${next.gpuLayers} and context ${next.ctxSize}...`
+          );
+          lastError = null;
           startupProgress = {
-            phase: "error",
-            percent: startupProgress.percent,
-            stageLabel: `Engine exited with error (code ${code ?? signal})`,
-            latestLog: lastError,
-          };
-        } else {
-          processState = "stopped";
-          startupProgress = {
-            phase: "idle",
-            percent: 0,
-            stageLabel: "Engine stopped",
+            phase: "spawning",
+            percent: 12,
+            stageLabel: `Low on VRAM - retrying with ${next.gpuLayers} GPU layers & ${next.ctxSize} context...`,
             latestLog: null,
           };
+          setTimeout(() => {
+            if (processState === "starting") spawnEngine({ ...p, ...next, retryLevel: p.retryLevel + 1 });
+          }, 800);
+          return;
         }
       }
-      appendLog(`[Launcher] Engine stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).`);
+      lastError =
+        lastError ||
+        `Engine exited unexpectedly (code ${code ?? signal}). Try switching to CPU Only (-ngl 0) if GPU VRAM/Vulkan drivers are incompatible.`;
+      processState = "error";
+      startupProgress = {
+        phase: "error",
+        percent: startupProgress.percent,
+        stageLabel: `Engine exited with error (code ${code ?? signal})`,
+        latestLog: lastError,
+      };
+    } else {
+      processState = "stopped";
+      startupProgress = { phase: "idle", percent: 0, stageLabel: "Engine stopped", latestLog: null };
     }
+    appendLog(`[Launcher] Engine stopped (code=${code ?? "null"}, signal=${signal ?? "none"}).`);
   });
 
-  const monitorPromise = waitForServerHealthy(port, child, 90000).then((healthy) => {
-    if (engineProcess !== child && !healthy) {
-      return false;
-    }
+  const timeoutMs = startupTimeoutMs(p.modelBytes);
+  void waitForServerHealthy(p.port, child, timeoutMs).then(async (healthy) => {
+    if (engineProcess !== child) return; // replaced by a retry, stopped, or already exited
     if (healthy) {
       processState = "running";
       startupProgress = {
         phase: "ready",
         percent: 100,
-        stageLabel: `Model loaded and listening on 127.0.0.1:${port}`,
+        stageLabel: `Model loaded and listening on 127.0.0.1:${p.port}`,
         latestLog: `Ready: ${activeModel}`,
       };
-      appendLog(`[Launcher] Model ready at http://127.0.0.1:${port}/v1`);
-      return true;
+      appendLog(`[Launcher] Model ready at http://127.0.0.1:${p.port}/v1`);
+      return;
     }
-
     if (processState === "starting") {
       lastError =
         lastError ||
-        "Engine did not become healthy within 90s. Check engine logs below or try a smaller model / CPU Only mode.";
+        `The model did not finish loading within ${Math.round(timeoutMs / 60000)} minutes. Check the engine log below, or try a smaller model / lower context / CPU Only mode.`;
       processState = "error";
       startupProgress = {
         phase: "error",
@@ -716,26 +911,13 @@ export async function startLocalEngine(options: {
         latestLog: lastError,
       };
       appendLog(`[ERROR] ${lastError}`);
+      // Do not leave a half-loaded llama-server running in the background holding VRAM.
+      engineProcess = null;
+      try {
+        child.kill("SIGKILL");
+      } catch {}
     }
-    return false;
   });
-
-  if (options.waitForHealthy === false) {
-    // Non-blocking start so the frontend can immediately poll live loading progress & logs
-    void monitorPromise;
-    return getLocalEngineStatus();
-  }
-
-  const healthy = await monitorPromise;
-  if (healthy) {
-    return getLocalEngineStatus();
-  }
-
-  if (lastError || child.exitCode !== null) {
-    throw new Error(lastError || "Built-in engine exited during startup. Check logs or switch between GPU and CPU mode.");
-  }
-
-  return getLocalEngineStatus();
 }
 
 export async function stopLocalEngine(): Promise<void> {

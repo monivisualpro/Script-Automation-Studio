@@ -13,5 +13,9 @@ local-engine/models/*
 !local-engine/models/.gitkeep
 local-engine/config.json
 local-engine/chat-workspace.json
-package-lock.json
 release/
+
+# Agent Workbench runtime data (linked folders, undo checkpoints, uploaded copies)
+local-engine/workspaces.json
+local-engine/checkpoints/
+local-engine/uploads/

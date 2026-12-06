@@ -1,5 +1,5 @@
 import React from "react";
-import { ChevronDown, ChevronRight, Eye, FileText, Folder, RefreshCw, Undo2 } from "lucide-react";
+import { ChevronDown, ChevronRight, Eye, FileText, Folder, GitBranch, RefreshCw, Undo2 } from "lucide-react";
 import type { AgentFolders } from "../hooks/useAgentFolders";
 
 interface AgentFilesTreeProps {
@@ -80,9 +80,22 @@ export const AgentFilesTree: React.FC<AgentFilesTreeProps> = ({ af, colors, onMe
   return (
     <div className="p-2 flex flex-col gap-3">
       <div>
+        <div className="px-1 mb-2">
+          <p className="text-[10.5px] truncate" style={{ color: muted }} title={af.selected.rootPath}>
+            Working directory
+          </p>
+          <p className="text-xs font-semibold truncate" style={{ color: text }} title={af.selected.rootPath}>
+            {af.selected.rootPath}
+          </p>
+          {af.branch && (
+            <p className="mt-0.5 inline-flex items-center gap-1 text-[11px]" style={{ color: muted }}>
+              <GitBranch className="h-3 w-3" /> {af.branch}
+            </p>
+          )}
+        </div>
         <div className="flex items-center justify-between px-1 mb-1">
-          <h3 className="text-[11px] font-bold uppercase tracking-wide truncate" style={{ color: muted }} title={af.selected.rootPath}>
-            {af.selected.name}
+          <h3 className="text-[11px] font-bold uppercase tracking-wide truncate" style={{ color: muted }}>
+            Files
           </h3>
           <button type="button" onClick={() => void af.loadTree(wsId, ".")} aria-label="Refresh file list" className="p-1 cursor-pointer" style={{ color: muted }}>
             <RefreshCw className="h-3 w-3" />

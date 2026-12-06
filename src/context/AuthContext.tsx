@@ -7,7 +7,6 @@ export interface FeatureModelConfig {
   promptGeneration: string;
   bulkPromptGeneration: string;
   rewriteExpand: string;
-  imageGeneration: string;
 }
 
 export const DEFAULT_FEATURE_MODELS: FeatureModelConfig = {
@@ -17,7 +16,6 @@ export const DEFAULT_FEATURE_MODELS: FeatureModelConfig = {
   promptGeneration: "gemini-2.5-flash",
   bulkPromptGeneration: "gemini-2.5-flash",
   rewriteExpand: "gemini-2.5-pro",
-  imageGeneration: "gemini-3.1-flash-image",
 };
 
 export interface ActiveProviderConfig {
@@ -266,7 +264,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     try {
       const saved = localStorage.getItem("script_automation_model_settings");
       if (saved) {
-        return { ...DEFAULT_FEATURE_MODELS, ...JSON.parse(saved) };
+        // `imageGeneration` was removed in v1.1: drop it from older saved settings.
+        const { imageGeneration: _removed, ...rest } = JSON.parse(saved) || {};
+        return { ...DEFAULT_FEATURE_MODELS, ...rest };
       }
     } catch (e) {
       console.error("Error reading model settings from localStorage:", e);

@@ -1,0 +1,14 @@
+node_modules
+dist
+release
+.git
+.env
+.env.*
+!.env.example
+.studio-data
+local-engine/models
+local-engine/bin
+local-engine/chat-workspace.json
+local-engine/workspaces.json
+local-engine/checkpoints
+local-engine/uploads

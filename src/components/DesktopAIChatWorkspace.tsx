@@ -35,7 +35,6 @@ import {
   Bot,
   Wand2,
   Loader2,
-  HardDrive,
   Square,
   FastForward,
   Film,
@@ -60,7 +59,11 @@ import { AgentFilesTree } from "./AgentFilesTree";
 import { PreviewPanel, FILES_TAB_ID } from "./PreviewPanel";
 import { useAgentFolders } from "../hooks/useAgentFolders";
 import { runAgentLoop, type AgentEvents } from "../lib/agentLoop";
-import { toAgentHistory, toPlainChatMessages, type AgentItemData, type MessageKind } from "../lib/agentSession";
+import { toAgentHistory, toPlainChatMessages, modelContent, type AgentItemData, type MessageKind, type MessageRef } from "../lib/agentSession";
+import { useComposerReferences } from "../hooks/useComposerReferences";
+import { findFilesApi } from "../lib/agentClient";
+import { ProjectDialog, type ProjectFormValue } from "./ProjectDialog";
+import { ReferenceChips, PlusMenu, PermissionsButton, MentionMenu, ReviewPill, MessageRefChips, type MentionItem, type ReviewChange } from "./AgentComposerParts";
 
 export type StudioTransferTarget = "script" | "scenes" | "ctr" | "thumbnail";
 
@@ -85,6 +88,10 @@ interface ChatMessageItem {
   rawContent?: string;
   agent?: AgentItemData;
   preparing?: boolean;
+  /** Hidden text for the model (fetched web pages). Not shown in the conversation. */
+  context?: string;
+  /** Folders and links the user attached by pasting them. */
+  refs?: MessageRef[];
 }
 
 interface ChatProject {
@@ -92,6 +99,10 @@ interface ChatProject {
   name: string;
   systemInstruction: string;
   createdAt: number;
+  /** Working folder of the project (Bionic-style): chats started in it inherit the folder. */
+  workspaceId?: string | null;
+  /** Whether chats in this project may edit files (Agent mode) or only read them. */
+  allowCoding?: boolean;
 }
 
 interface ChatSession {
@@ -104,6 +115,7 @@ interface ChatSession {
   /** Folder the AI can access in this conversation (null/undefined = plain chat). */
   workspaceId?: string | null;
   agentMode?: "chat" | "agent";
+  agentAutoApply?: boolean;
 }
 
 interface UnifiedModelChoice {
@@ -586,7 +598,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   const [chatSearch, setChatSearch] = useState<string>("");
 
   const [storageMode, setStorageMode] = useState<"local-disk" | "browser-local">("local-disk");
-  const [storageLocation, setStorageLocation] = useState<string>("local-engine/chat-workspace.json");
   const storageHydratedRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -686,7 +697,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         if (data.storageMode === "local-disk" || data.storageMode === "browser-local") {
           setStorageMode(data.storageMode);
         }
-        if (data.storageLocation) setStorageLocation(data.storageLocation);
 
         if (Array.isArray(data.projects) && data.projects.length > 0) {
           setProjects((prev) => {
@@ -741,7 +751,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         }
       } catch {
         setStorageMode("browser-local");
-        setStorageLocation("Browser Storage");
       }
     };
 
@@ -775,7 +784,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           if (data.storageMode === "local-disk" || data.storageMode === "browser-local") {
             setStorageMode(data.storageMode);
           }
-          if (data.storageLocation) setStorageLocation(data.storageLocation);
         }
       } catch {
         // Silently retain localStorage mirror
@@ -933,23 +941,63 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   const af = useAgentFolders();
   const approvalRef = useRef<((d: "approve" | "reject") => void) | null>(null);
 
+  // pasted folders / links, "@" mentions, project dialog, review pill
+  const refsApi = useComposerReferences(promptInput, af, true);
+  const promptRef = useRef<HTMLTextAreaElement | null>(null);
+  const [mention, setMention] = useState<{ start: number; end: number; query: string } | null>(null);
+  const [mentionItems, setMentionItems] = useState<MentionItem[]>([]);
+  const [mentionIndex, setMentionIndex] = useState(0);
+  const [projectDialog, setProjectDialog] = useState<{ mode: "create" } | { mode: "edit"; id: string } | null>(null);
+  const [keptChangeIds, setKeptChangeIds] = useState<string[]>([]);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const [folderManagerSignal, setFolderManagerSignal] = useState(0);
+
+  // "@" mentions: look files and folders up while the user types
+  useEffect(() => {
+    if (!mention || !af.selectedId) {
+      setMentionItems([]);
+      return;
+    }
+    const ac = new AbortController();
+    const timer = setTimeout(async () => {
+      const items = await findFilesApi(af.selectedId as string, mention.query, ac.signal).catch(() => []);
+      if (!ac.signal.aborted) {
+        setMentionItems(items);
+        setMentionIndex(0);
+      }
+    }, 120);
+    return () => {
+      clearTimeout(timer);
+      ac.abort();
+    };
+  }, [mention?.query, mention?.start, af.selectedId]);
+
+  // a different conversation starts with a clean message box and review bar
+  useEffect(() => {
+    refsApi.reset();
+    setMention(null);
+    setKeptChangeIds([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeSessionId]);
+
   // Opening a conversation restores the folder and mode it was using.
   useEffect(() => {
     if (!activeSession) return;
     const ws = activeSession.workspaceId ?? null;
     if (ws !== af.selectedId) af.setSelectedId(ws);
     if (activeSession.agentMode && activeSession.agentMode !== af.mode) af.setMode(activeSession.agentMode);
+    af.setAutoApply(!!activeSession.agentAutoApply);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeSessionId]);
 
   // Changing the folder / mode in the bar is remembered by the open conversation.
   useEffect(() => {
     if (!activeSession) return;
-    if ((activeSession.workspaceId ?? null) === af.selectedId && (activeSession.agentMode ?? "chat") === af.mode) return;
+    if ((activeSession.workspaceId ?? null) === af.selectedId && (activeSession.agentMode ?? "chat") === af.mode && !!activeSession.agentAutoApply === af.autoApply) return;
     const id = activeSession.id;
-    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, workspaceId: af.selectedId, agentMode: af.mode } : s)));
+    setSessions((prev) => prev.map((s) => (s.id === id ? { ...s, workspaceId: af.selectedId, agentMode: af.mode, agentAutoApply: af.autoApply } : s)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [af.selectedId, af.mode]);
+  }, [af.selectedId, af.mode, af.autoApply]);
 
   const installedAgents = useMemo(
     () => skillsAndAgents.filter((it) => it.kind === "agent" && it.installed),
@@ -1104,11 +1152,105 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     } as UnifiedModelChoice;
   }, [unifiedModels, selectedChoice]);
 
+  /** A project's working folder (and whether coding is allowed) becomes the default for chats started in it. */
+  const applyProjectDefaults = (proj: ChatProject | null) => {
+    if (proj && proj.workspaceId) {
+      af.setSelectedId(proj.workspaceId);
+      af.setMode(proj.allowCoding ? "agent" : "chat");
+    } else {
+      af.setSelectedId(null);
+    }
+  };
+
   const handleNewChat = (projectId: string | null = activeProjectId) => {
     setActiveSessionId(null);
     setActiveProjectId(projectId);
     setChatError(null);
+    applyProjectDefaults(projectId ? projects.find((p) => p.id === projectId) || null : null);
   };
+
+  const handleProjectSubmit = (v: ProjectFormValue) => {
+    if (projectDialog && projectDialog.mode === "edit") {
+      const id = projectDialog.id;
+      setProjects((prev) => prev.map((p) => (p.id === id ? { ...p, name: v.name, systemInstruction: v.instruction, workspaceId: v.workspaceId, allowCoding: v.allowCoding } : p)));
+      if (activeProjectId === id && !activeSessionId) applyProjectDefaults({ id, name: v.name, systemInstruction: v.instruction, createdAt: 0, workspaceId: v.workspaceId, allowCoding: v.allowCoding });
+    } else {
+      const created: ChatProject = {
+        id: `proj-${Date.now()}`,
+        name: v.name,
+        systemInstruction: v.instruction,
+        createdAt: Date.now(),
+        workspaceId: v.workspaceId,
+        allowCoding: v.allowCoding,
+      };
+      setProjects((prev) => [created, ...prev]);
+      setActiveProjectId(created.id);
+      setActiveSessionId(null);
+      applyProjectDefaults(created);
+    }
+    setProjectDialog(null);
+  };
+
+  // ---- "@" mentions in the message box ------------------------------------------------------------------------------
+  const updateMention = (value: string, caret: number) => {
+    if (!af.selectedId) {
+      if (mention) setMention(null);
+      return;
+    }
+    const before = value.slice(0, caret);
+    const m = /(^|\s)@([^\s@"]{0,80})$/.exec(before);
+    if (!m) {
+      if (mention) setMention(null);
+      return;
+    }
+    const start = before.length - m[2].length - 1;
+    setMention({ start, end: caret, query: m[2] });
+  };
+
+  const pickMention = (item: MentionItem) => {
+    if (!mention) return;
+    const token = /\s/.test(item.path) ? `@"${item.path}"` : `@${item.path}`;
+    const next = promptInput.slice(0, mention.start) + token + " " + promptInput.slice(mention.end);
+    setPromptInput(next);
+    setMention(null);
+    setMentionItems([]);
+    const caret = mention.start + token.length + 1;
+    setTimeout(() => {
+      promptRef.current?.focus();
+      promptRef.current?.setSelectionRange(caret, caret);
+    }, 0);
+  };
+
+  // ---- review bar: everything the agent changed in this conversation ---------------------------------------------------
+  const reviewChanges: ReviewChange[] = (activeSession ? activeSession.messages : []).flatMap((m) =>
+    m.agent && m.agent.type === "change" && m.agent.status === "applied" && m.agent.preview.path && !keptChangeIds.includes(m.id)
+      ? [
+          {
+            messageId: m.id,
+            changeId: m.agent.changeId || "",
+            path: m.agent.preview.path,
+            tool: m.agent.preview.tool,
+            summary: m.agent.preview.summary,
+            added: m.agent.preview.added || 0,
+            removed: m.agent.preview.removed || 0,
+            undoable: !!m.agent.undoable && !!m.agent.changeId,
+          },
+        ]
+      : []
+  );
+
+  const undoAllChanges = async () => {
+    setUndoBusy(true);
+    try {
+      // newest first, so each undo sees the file as the agent left it
+      for (const c of [...reviewChanges].reverse()) {
+        if (c.undoable) await handleUndoCard(c.messageId, c.changeId);
+      }
+    } finally {
+      setUndoBusy(false);
+    }
+  };
+
 
   const handleCreateProject = (e: React.FormEvent) => {
     e.preventDefault();
@@ -1424,7 +1566,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         },
         messages: toPlainChatMessages(messagesForRequest).map((m) => ({
           role: m.role,
-          content: m.content,
+          content: modelContent(m),
           ...(m.imageDataUrl ? { imageDataUrl: m.imageDataUrl } : {}),
           ...(Array.isArray(m.imageDataUrls) && m.imageDataUrls.length > 0
             ? { imageDataUrls: m.imageDataUrls }
@@ -1800,10 +1942,15 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
       ? `${rawText ? rawText + "\n\n" : ""}--- Attached File: ${attachedFileText.name} ---\n${attachedFileText.content}`
       : rawText;
 
+    // pasted web pages are fetched and attached; pasted folders are already linked
+    const prepared = await refsApi.prepareForSend();
+
     const userMsg: ChatMessageItem = {
       id: `msg-${Date.now()}-usr`,
       role: "user",
       content: fullUserText || "Analyze the attached image(s).",
+      ...(prepared.context ? { context: prepared.context } : {}),
+      ...(prepared.refs.length > 0 ? { refs: prepared.refs } : {}),
       ...(attachedImages.length > 0
         ? {
             imageDataUrl: attachedImages[0].dataUrl,
@@ -1862,6 +2009,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     setPromptInput("");
     setAttachedImages([]);
     setAttachedFileText(null);
+    refsApi.reset();
+    setMention(null);
     if (af.selectedId) await runAgentTurn(nextMessages, targetSessionId);
     else await sendChatTurn(nextMessages, targetSessionId);
   };
@@ -1943,6 +2092,16 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     accent2: theme.secondaryAccentColor,
     panelBg: isLight ? "#FFFFFF" : "#1B1B1B",
     inputBg: isLight ? "#F5F5F5" : "#171717",
+  };
+  const partColors = {
+    text: primaryText,
+    muted: mutedText,
+    border: borderCol,
+    accent: theme.accentColor,
+    accent2: theme.secondaryAccentColor,
+    panelBg: isLight ? "#FFFFFF" : "#1B1B1B",
+    inputBg: isLight ? "#F5F5F5" : "#171717",
+    codeBg: agentCodeBg,
   };
   const previewColors = { text: primaryText, muted: mutedText, border: borderCol, codeBg: agentCodeBg, accent: theme.accentColor };
   const mentionInPrompt = (path: string) => setPromptInput((cur) => `${cur}${cur && !/\s$/.test(cur) ? " " : ""}\`${path}\` `);
@@ -2034,58 +2193,13 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
               <button
                 type="button"
-                onClick={() => setIsCreatingProject((v) => !v)}
+                onClick={() => setProjectDialog({ mode: "create" })}
                 className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-xl text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
                 style={{ color: primaryText }}
               >
                 <FolderPlus className="h-3.5 w-3.5" style={{ color: theme.secondaryAccentColor }} />
                 <span>New Project</span>
               </button>
-
-              {isCreatingProject && (
-                <form
-                  onSubmit={handleCreateProject}
-                  className="p-2.5 rounded-xl border space-y-2"
-                  style={{
-                    backgroundColor: isLight ? "#FFFFFF" : "#212121",
-                    borderColor: borderCol,
-                  }}
-                >
-                  <input
-                    type="text"
-                    placeholder="Project name (e.g. Documentary)"
-                    value={newProjectName}
-                    onChange={(e) => setNewProjectName(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border text-xs focus:outline-none"
-                    style={{ borderColor: borderCol, color: primaryText, backgroundColor: "transparent" }}
-                  />
-                  <textarea
-                    rows={2}
-                    placeholder="Custom system instructions (optional)..."
-                    value={newProjectPrompt}
-                    onChange={(e) => setNewProjectPrompt(e.target.value)}
-                    className="w-full px-2.5 py-1.5 rounded-lg border text-[11px] focus:outline-none resize-none"
-                    style={{ borderColor: borderCol, color: primaryText, backgroundColor: "transparent" }}
-                  />
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="submit"
-                      className="flex-1 py-1 rounded-lg text-[11px] font-bold text-white cursor-pointer"
-                      style={{ backgroundColor: theme.secondaryAccentColor }}
-                    >
-                      Create
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setIsCreatingProject(false)}
-                      className="px-2.5 py-1 rounded-lg text-[11px] border cursor-pointer"
-                      style={{ borderColor: borderCol, color: mutedText }}
-                    >
-                      Cancel
-                    </button>
-                  </div>
-                </form>
-              )}
 
               {projects.length === 0 ? (
                 <p className="px-2.5 py-1 text-xs" style={{ color: mutedText }}>
@@ -2101,6 +2215,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         onClick={() => {
                           setActiveProjectId(selected ? null : proj.id);
                           setActiveSessionId(null);
+                          applyProjectDefaults(selected ? null : proj);
                         }}
                         className="group w-full flex items-center justify-between gap-1 px-2.5 py-1.5 rounded-xl text-xs cursor-pointer transition-colors text-left"
                         style={{
@@ -2114,7 +2229,24 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                             style={{ color: selected ? theme.secondaryAccentColor : mutedText }}
                           />
                           <span className="truncate font-medium">{proj.name}</span>
+                          {proj.workspaceId && (
+                            <span className="shrink-0 text-[9px] font-bold uppercase px-1 rounded" style={{ color: theme.accentColor, border: `1px solid ${theme.accentColor}66` }} title="Has a working folder">
+                              {proj.allowCoding ? "code" : "files"}
+                            </span>
+                          )}
                         </span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setProjectDialog({ mode: "edit", id: proj.id });
+                          }}
+                          className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-black/15 cursor-pointer shrink-0"
+                          title="Edit project (working folder, instructions)"
+                          aria-label="Edit project"
+                        >
+                          <Settings className="h-3 w-3" />
+                        </button>
                         <button
                           type="button"
                           onClick={(e) => {
@@ -2259,21 +2391,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               <Settings className="h-3.5 w-3.5" />
               <span>Settings</span>
             </button>
-
-            <div
-              className="px-2.5 py-1.5 flex items-center gap-2 text-[11px] truncate"
-              style={{ color: mutedText }}
-              title={`Chat history storage: ${storageLocation}`}
-            >
-              {storageMode === "local-disk" ? (
-                <HardDrive className="h-3 w-3 shrink-0" style={{ color: theme.secondaryAccentColor }} />
-              ) : (
-                <Monitor className="h-3 w-3 shrink-0" />
-              )}
-              <span className="truncate">
-                {storageMode === "local-disk" ? "Saved on PC Disk" : "Saved in Browser"}
-              </span>
-            </div>
           </div>
         </aside>
       )}
@@ -2375,8 +2492,15 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
             <div className="h-full max-w-3xl mx-auto flex flex-col items-center justify-center gap-6">
               <div className="flex flex-col items-center text-center gap-2">
                 <h2 className="text-2xl sm:text-3xl font-semibold tracking-tight" style={{ color: primaryText }}>
-                  What can I help with?
+                  {af.selected ? `What should we work on in ${af.selected.name}?` : "What can I help with?"}
                 </h2>
+                <p className="text-xs max-w-md leading-relaxed" style={{ color: mutedText }}>
+                  {af.selected
+                    ? af.mode === "agent"
+                      ? "The agent can read and edit this folder. You approve every change and can undo it."
+                      : "I can read and search this folder. Switch to Agent (the shield) to let me change files."
+                    : "Paste a folder path or a link into the box and I will read it. Or create a project with a working folder."}
+                </p>
                 {(activeAgent || enabledSkills.length > 0) && (
                   <button
                     type="button"
@@ -2586,6 +2710,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                           </div>
                         )}
                         <span>{msg.content}</span>
+                        <MessageRefChips refs={msg.refs || []} color="inherit" border="rgba(255,255,255,0.45)" />
                       </div>
                     ) : (
                       <div className="w-full space-y-2.5">
@@ -2835,6 +2960,24 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         />
       )}
 
+      <ProjectDialog
+        open={!!projectDialog}
+        title={projectDialog && projectDialog.mode === "edit" ? "Edit project" : "Create new project"}
+        submitLabel={projectDialog && projectDialog.mode === "edit" ? "Save" : "Create"}
+        initial={
+          projectDialog && projectDialog.mode === "edit"
+            ? (() => {
+                const proj = projects.find((x) => x.id === projectDialog.id);
+                return proj ? { name: proj.name, instruction: proj.systemInstruction, workspaceId: proj.workspaceId ?? null, allowCoding: proj.allowCoding ?? true } : null;
+              })()
+            : null
+        }
+        af={af}
+        colors={partColors}
+        onClose={() => setProjectDialog(null)}
+        onSubmit={handleProjectSubmit}
+      />
+
       <SkillsAgentsModal
         isOpen={isSkillsModalOpen}
         onClose={() => setIsSkillsModalOpen(false)}
@@ -2858,6 +3001,16 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
   function renderComposerBox() {
     return (
+      <>
+      <ReviewPill
+        changes={reviewChanges}
+        colors={partColors}
+        busy={undoBusy || isSending}
+        onUndo={(c) => void handleUndoCard(c.messageId, c.changeId)}
+        onUndoAll={() => void undoAllChanges()}
+        onOpen={af.openFilePreview}
+        onKeep={() => setKeptChangeIds((ids) => [...ids, ...reviewChanges.map((c) => c.messageId)])}
+      />
       <form
         onSubmit={handleSubmitPrompt}
         className="w-full rounded-3xl border transition-all relative"
@@ -2877,7 +3030,15 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           onChange={handleAttachFile}
         />
 
-        <AgentFolderBar af={af} colors={folderBarColors} locked={isSending} />
+        <ReferenceChips
+          chips={refsApi.chips}
+          colors={partColors}
+          mode={af.mode}
+          onAccept={(c) => void refsApi.accept(c)}
+          onDismiss={refsApi.dismiss}
+          onAllowEdits={() => af.setMode("agent")}
+        />
+        {mention && mentionItems.length > 0 && <MentionMenu items={mentionItems} index={mentionIndex} colors={partColors} onPick={pickMention} />}
 
         {!hasMessages && chatError && (
           <div
@@ -2938,11 +3099,41 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         )}
 
         <textarea
+          ref={promptRef}
           rows={hasMessages ? 2 : 3}
           value={promptInput}
-          onChange={(e) => setPromptInput(e.target.value)}
-          onPaste={handlePastePrompt}
+          onChange={(e) => {
+            setPromptInput(e.target.value);
+            updateMention(e.target.value, e.target.selectionStart ?? e.target.value.length);
+          }}
+          onClick={(e) => updateMention(promptInput, (e.target as HTMLTextAreaElement).selectionStart ?? promptInput.length)}
+          onPaste={(e) => {
+            refsApi.notePaste();
+            void handlePastePrompt(e);
+          }}
           onKeyDown={(e) => {
+            if (mention && mentionItems.length > 0) {
+              if (e.key === "ArrowDown") {
+                e.preventDefault();
+                setMentionIndex((i) => (i + 1) % mentionItems.length);
+                return;
+              }
+              if (e.key === "ArrowUp") {
+                e.preventDefault();
+                setMentionIndex((i) => (i - 1 + mentionItems.length) % mentionItems.length);
+                return;
+              }
+              if (e.key === "Enter" || e.key === "Tab") {
+                e.preventDefault();
+                pickMention(mentionItems[mentionIndex]);
+                return;
+              }
+            }
+            if (e.key === "Escape" && mention) {
+              e.preventDefault();
+              setMention(null);
+              return;
+            }
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
               void handleSubmitPrompt();
@@ -2955,15 +3146,14 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
         <div className="px-3 pb-2.5 flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-1.5 relative">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="h-8 w-8 rounded-full border flex items-center justify-center cursor-pointer transition-colors hover:opacity-90"
-              style={{ borderColor: borderCol, color: primaryText }}
-              title="Attach .txt, .md, .pdf, or image"
-             aria-label="Attach .txt, .md, .pdf, or image">
-              <Plus className="h-4 w-4" />
-            </button>
+            <PlusMenu
+              colors={partColors}
+              disabled={isSending}
+              onAttach={() => fileInputRef.current?.click()}
+              onAddFolder={() => setFolderManagerSignal((n) => n + 1)}
+              onPasteHint={() => promptRef.current?.focus()}
+            />
+            <PermissionsButton af={af} colors={partColors} locked={isSending} />
 
             <div className="relative" ref={optionsMenuRef}>
               <button
@@ -3375,6 +3565,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           </div>
         </div>
       </form>
+      <AgentFolderBar af={af} colors={folderBarColors} locked={isSending} openSignal={folderManagerSignal} />
+      </>
     );
   }
 };

@@ -22,6 +22,7 @@ import {
   Play,
   Square,
   FolderOpen,
+  HardDrive,
   Zap,
   Loader2,
   Trash2,
@@ -68,6 +69,7 @@ interface EngineStartupProgress {
 
 interface LocalEngineStatus {
   rootDir: string;
+  customEngineDir?: string | null;
   binDir: string;
   modelsDir: string;
   defaultModelsDir: string;
@@ -141,6 +143,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   const [enginePort, setEnginePort] = useState<number>(1279);
   const [customGgufUrl, setCustomGgufUrl] = useState<string>("");
   const [customModelsDirInput, setCustomModelsDirInput] = useState<string>("");
+  const [engineDirInput, setEngineDirInput] = useState<string>("");
+  const [savingEngineDir, setSavingEngineDir] = useState(false);
   const [savingModelsDir, setSavingModelsDir] = useState<boolean>(false);
   const [engineBusy, setEngineBusy] = useState<boolean>(false);
   const [showLogs, setShowLogs] = useState<boolean>(false);
@@ -161,6 +165,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
         setEngineStatus(data);
         if (!quiet) {
           setCustomModelsDirInput(data.customModelsDir || "");
+          setEngineDirInput((prev: string) => prev || data.customEngineDir || "");
         }
         if (data.models.length > 0) {
           setSelectedGguf((prev) =>
@@ -375,6 +380,51 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
       const data = await res.json();
       if (data.status) setEngineStatus(data.status);
     } catch {}
+  };
+
+  const applyEngineStatus = (nextStatus: LocalEngineStatus) => {
+    setEngineStatus(nextStatus);
+    setEngineDirInput(nextStatus.customEngineDir || "");
+    setCustomModelsDirInput(nextStatus.customModelsDir || "");
+    setSelectedGguf(nextStatus.models.length > 0 ? nextStatus.models[0].relativePath : "");
+  };
+
+  const handleApplyEngineDir = async (directoryPath: string) => {
+    setSavingEngineDir(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/local-engine/engine-dir", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ directoryPath }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not set the engine folder.");
+      applyEngineStatus(data.status);
+    } catch (err: any) {
+      setError(err.message || "Failed to update the engine folder.");
+    } finally {
+      setSavingEngineDir(false);
+    }
+  };
+
+  const handleBrowseFolder = async (target: "engine" | "models") => {
+    setSavingEngineDir(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/local-engine/pick-folder", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Could not open the folder dialog. Paste the folder path instead.");
+      if (!data.cancelled && data.status) applyEngineStatus(data.status);
+    } catch (err: any) {
+      setError(err.message || "Could not open the folder dialog. Paste the folder path instead.");
+    } finally {
+      setSavingEngineDir(false);
+    }
   };
 
   const handleApplyModelsDir = async (directoryPath: string) => {
@@ -689,10 +739,10 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             {selectedProvider === "gemini" && (
               <div className="flex items-center justify-between gap-2 text-xs font-mono">
                 <span className="font-semibold" style={{ color: theme.textColorCode }}>
-                  Get an optional Gemini API Key (Google AI):
+                  Get a free Gemini API Key from Google AI Studio:
                 </span>
                 <a
-                  href="https://console.cloud.google.com/apis/credentials"
+                  href="https://aistudio.google.com/api-keys"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-extrabold text-xs transition-all cursor-pointer border text-white shrink-0"
@@ -701,7 +751,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                     borderColor: theme.secondaryAccentColor,
                   }}
                 >
-                  <span>Google Cloud Keys</span>
+                  <span>Google AI Studio API Keys</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               </div>
@@ -958,7 +1008,77 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
 
                 {localSubMode === "builtin" ? (
                   <div className="space-y-3.5">
-                    {/* Step 1: Engine Binary (local-engine/bin) */}
+                    {/* Step 0: Engine folder (holds bin + models) */}
+                    <div
+                      className="p-3.5 rounded-2xl border space-y-2.5"
+                      style={{ backgroundColor: subtleBg, borderColor: borderCol }}
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 font-bold" style={{ color: theme.textColorCode }}>
+                          <HardDrive className="h-4 w-4" style={{ color: theme.accentColor }} />
+                          <span>Local Engine Folder (bin + models)</span>
+                        </div>
+                        <span
+                          className="text-[10px] font-mono px-2 py-0.5 rounded-lg border font-bold"
+                          style={{ borderColor: engineStatus?.customEngineDir ? theme.accentColor : borderCol, color: theme.textColorCode }}
+                        >
+                          {engineStatus?.customEngineDir ? "Custom Folder" : "Default Folder"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
+                        Choose one folder for the whole engine. The app creates <code className="font-mono font-bold">bin</code> (put llama-server and its DLLs here)
+                        and <code className="font-mono font-bold">models</code> (put your .gguf files here) inside it. Use a fast SSD with plenty of free space.
+                      </p>
+                      <div className="flex flex-wrap gap-2">
+                        <input
+                          type="text"
+                          placeholder="Paste a folder path (e.g. D:\AI\LocalEngine) or press Browse"
+                          value={engineDirInput}
+                          onChange={(e) => setEngineDirInput(e.target.value)}
+                          className="flex-1 min-w-[200px] border rounded-xl py-1.5 px-3 font-mono text-[11px] focus:outline-none"
+                          style={{ backgroundColor: isLight ? "#FFFFFF" : "#181818", borderColor: borderCol, color: theme.textColorCode }}
+                        />
+                        <button
+                          type="button"
+                          disabled={savingEngineDir}
+                          onClick={() => handleBrowseFolder("engine")}
+                          className="px-3 py-1.5 rounded-xl font-bold text-[11px] border cursor-pointer disabled:opacity-45 shrink-0 flex items-center gap-1"
+                          style={{ borderColor: borderCol, color: theme.textColorCode }}
+                          title="Pick the engine folder with the system folder dialog"
+                          aria-label="Browse for the engine folder"
+                        >
+                          <FolderOpen className="h-3.5 w-3.5" />
+                          <span>Browse...</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={savingEngineDir || !engineDirInput.trim()}
+                          onClick={() => handleApplyEngineDir(engineDirInput)}
+                          className="px-3 py-1.5 rounded-xl font-bold text-[11px] text-white cursor-pointer disabled:opacity-45 shrink-0"
+                          style={{ backgroundColor: theme.secondaryAccentColor }}
+                        >
+                          {savingEngineDir ? "Working..." : "Use Folder"}
+                        </button>
+                        {engineStatus?.customEngineDir && (
+                          <button
+                            type="button"
+                            disabled={savingEngineDir}
+                            onClick={() => handleApplyEngineDir("")}
+                            className="px-2.5 py-1.5 rounded-xl font-bold text-[11px] border cursor-pointer disabled:opacity-45 shrink-0"
+                            style={{ borderColor: borderCol, color: theme.textColorCode }}
+                            title="Switch back to the default local-engine folder"
+                            aria-label="Switch back to the default local-engine folder"
+                          >
+                            Reset Default
+                          </button>
+                        )}
+                      </div>
+                      <p className="text-[10px] font-mono truncate" style={{ color: mutedText }} title={engineStatus?.rootDir || "local-engine"}>
+                        Active Folder: {engineStatus?.rootDir || "local-engine"}
+                      </p>
+                    </div>
+
+                    {/* Step 1: Engine Binary */}
                     <div
                       className="p-3.5 rounded-2xl border space-y-2.5"
                       style={{ backgroundColor: subtleBg, borderColor: borderCol }}
@@ -966,7 +1086,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 font-bold" style={{ color: theme.textColorCode }}>
                           <FolderOpen className="h-4 w-4" style={{ color: theme.accentColor }} />
-                          <span>1. Engine Binary (local-engine/bin)</span>
+                          <span>1. Engine Binary (bin folder)</span>
                         </div>
                         <div className="flex items-center gap-2">
                           <span
@@ -995,10 +1115,11 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                       </div>
 
                       <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
-                        Download <strong>llama-b12202-bin-win-vulkan-x64.zip</strong> (for Windows GPU &amp; CPU) or your OS release from GitHub, extract all files inside the project folder{" "}
-                        <code className="font-mono font-bold px-1 py-0.5 rounded bg-black/15">
-                          local-engine/bin/
-                        </code>
+                        Download <strong>llama-b12202-bin-win-vulkan-x64.zip</strong> (for Windows GPU &amp; CPU) or your OS release from GitHub, extract all files into the{" "}
+                        <code className="font-mono font-bold px-1 py-0.5 rounded bg-black/15" title={engineStatus?.binDir}>
+                          bin
+                        </code>{" "}
+                        folder of the Local Engine Folder above
                         , then click <strong>Scan</strong>.
                       </p>
 
@@ -1091,6 +1212,16 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                           />
                           <button
                             type="button"
+                            disabled={savingModelsDir || savingEngineDir}
+                            onClick={() => handleBrowseFolder("models")}
+                            className="px-3 py-1.5 rounded-xl font-bold text-[11px] border cursor-pointer disabled:opacity-45 shrink-0"
+                            style={{ borderColor: borderCol, color: theme.textColorCode }}
+                            aria-label="Browse for the models folder"
+                          >
+                            Browse...
+                          </button>
+                          <button
+                            type="button"
                             disabled={savingModelsDir}
                             onClick={() => handleApplyModelsDir(customModelsDirInput)}
                             className="px-3 py-1.5 rounded-xl font-bold text-[11px] text-white cursor-pointer disabled:opacity-45 shrink-0"
@@ -1105,8 +1236,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                               onClick={() => handleApplyModelsDir("")}
                               className="px-2.5 py-1.5 rounded-xl font-bold text-[11px] border cursor-pointer disabled:opacity-45 shrink-0"
                               style={{ borderColor: borderCol, color: theme.textColorCode }}
-                              title="Switch back to project local-engine/models folder"
-                             aria-label="Switch back to project local-engine/models folder">
+                              title="Switch back to the models folder inside the Local Engine Folder"
+                             aria-label="Switch back to the models folder inside the Local Engine Folder">
                               Reset Default
                             </button>
                           )}

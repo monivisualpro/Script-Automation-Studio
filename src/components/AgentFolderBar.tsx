@@ -1,5 +1,5 @@
-import React, { useRef, useState } from "react";
-import { AlertTriangle, Bot, Eye, FolderOpen, Link2, Loader2, MessageSquare, Settings, Trash2, Upload, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Bot, Eye, FolderOpen, GitBranch, Link2, Loader2, MessageSquare, Settings, Trash2, Upload, X } from "lucide-react";
 import type { AgentFolders } from "../hooks/useAgentFolders";
 
 export interface FolderBarColors {
@@ -17,30 +17,27 @@ interface AgentFolderBarProps {
   colors: FolderBarColors;
   /** True while a response is being generated: switching folder/mode is blocked. */
   locked: boolean;
+  /** Increase this number to open the folder manager from outside (for example the "+" menu). */
+  openSignal?: number;
 }
 
-export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, locked }) => {
+export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, locked, openSignal }) => {
   const { text, muted, border, accent, accent2, panelBg, inputBg } = colors;
   const [manageOpen, setManageOpen] = useState(false);
   const [pathInput, setPathInput] = useState("");
   const [settingsFor, setSettingsFor] = useState<string | null>(null);
   const folderInputRef = useRef<HTMLInputElement | null>(null);
 
-  const agentOn = !!af.selected && af.mode === "agent";
-  const statusText = !af.selected
-    ? "Plain chat. Pick a folder to let the AI read your files."
-    : af.mode === "chat"
-    ? "Read-only: the AI can read and search this folder."
-    : af.canWrite
-    ? "Agent: edits and commands need your approval."
-    : "This folder is read-only, so the agent can only read.";
+  useEffect(() => {
+    if (openSignal && openSignal > 0) setManageOpen(true);
+  }, [openSignal]);
 
   const submitLink = async () => {
     if (await af.linkPath(pathInput)) setPathInput("");
   };
 
   return (
-    <div className="px-3.5 pt-3 pb-1 flex flex-col gap-1.5 relative">
+    <div className="px-2 pt-2 flex flex-col gap-1.5 relative">
       <div className="flex flex-wrap items-center gap-2 text-[11px]">
         <label className="flex items-center gap-1.5" style={{ color: muted }}>
           <FolderOpen className="h-3.5 w-3.5" style={{ color: accent }} />
@@ -73,6 +70,12 @@ export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, lock
           <Settings className="h-3 w-3" /> Folders...
         </button>
 
+        {af.selected && af.branch && (
+          <span className="inline-flex items-center gap-1 px-2 py-1 rounded-lg" style={{ border: `1px solid ${border}`, color: muted }} title={`Git branch: ${af.branch}`}>
+            <GitBranch className="h-3 w-3" /> <span className="max-w-[120px] truncate">{af.branch}</span>
+          </span>
+        )}
+
         {af.selected && (
           <div role="group" aria-label="Mode" className="flex p-0.5 rounded-lg" style={{ border: `1px solid ${border}` }}>
             <button
@@ -101,12 +104,6 @@ export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, lock
         )}
 
         <div className="ml-auto flex items-center gap-3">
-          {agentOn && af.canWrite && (
-            <label className="flex items-center gap-1.5 cursor-pointer" style={{ color: muted }} title="Apply file edits without asking. Commands always ask.">
-              <input type="checkbox" checked={af.autoApply} onChange={(e) => af.setAutoApply(e.target.checked)} />
-              Auto-apply edits
-            </label>
-          )}
           <label className="flex items-center gap-1.5 cursor-pointer" style={{ color: muted }} title="Show Markdown / HTML files in the side panel while the AI writes them">
             <input type="checkbox" checked={af.livePreview} onChange={(e) => af.setLivePreview(e.target.checked)} />
             Live preview
@@ -125,9 +122,6 @@ export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, lock
         </div>
       </div>
 
-      <p className="text-[10.5px]" style={{ color: muted }}>
-        {statusText}
-      </p>
 
       {af.banner && (
         <div role="alert" className="px-2.5 py-1.5 rounded-lg text-[11px] flex items-start gap-2" style={{ backgroundColor: "rgba(239,68,68,0.10)", border: "1px solid rgba(239,68,68,0.35)", color: text }}>

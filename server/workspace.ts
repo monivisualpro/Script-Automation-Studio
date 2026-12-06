@@ -163,6 +163,26 @@ const BLOCKED_COMMAND_PATTERNS: RegExp[] = [
 // Small helpers
 // ---------------------------------------------------------------------------------------------------------------------
 
+
+/** Cleans a path the user pasted: quotes, file:// URLs, ~, trailing sentence punctuation. */
+export function normalizePathInput(input: string): string {
+  let p = String(input ?? "").trim();
+  p = p.replace(/^["'`]+|["'`]+$/g, "").trim();
+  if (/^file:\/\//i.test(p)) {
+    try {
+      const u = new URL(p);
+      p = decodeURIComponent(u.pathname);
+      if (/^\/[A-Za-z]:[\\/]/.test(p)) p = p.slice(1); // file:///C:/x -> C:/x
+      if (u.hostname && u.hostname !== "localhost") p = "\\\\" + u.hostname + p.replace(/\//g, "\\"); // UNC share
+    } catch {
+      // leave as is
+    }
+  }
+  if (p === "~" || p.startsWith("~/") || p.startsWith("~\\")) p = path.join(os.homedir(), p.slice(1));
+  p = p.replace(/[.,;:!?]+$/g, ""); // a path never ends with sentence punctuation
+  return p.trim();
+}
+
 const toPosix = (p: string) => p.split(path.sep).join("/");
 const PRIVATE_APP_PATH = /^(local-engine|\.studio-data)(\/|$)/i;
 const sha1 = (data: string | Buffer) => crypto.createHash("sha1").update(data).digest("hex");
@@ -398,8 +418,10 @@ function runPickerProcess(cmd: string, args: string[]): Promise<{ code: number |
 }
 
 /** Returns the chosen folder, or null if the user cancelled. Throws if no native dialog is available. */
-export async function pickFolderNative(): Promise<string | null> {
-  const title = "Select a folder for the AI to work in";
+export async function pickFolderNative(dialogTitle?: string): Promise<string | null> {
+  // The title is placed inside shell/AppleScript strings, so keep only harmless characters.
+  const safeTitle = (dialogTitle || "").replace(/[^A-Za-z0-9 .,()\/+&-]/g, "").trim().slice(0, 90);
+  const title = safeTitle || "Select a folder for the AI to work in";
   if (process.platform === "win32") {
     const script =
       "Add-Type -AssemblyName System.Windows.Forms; " +
@@ -751,6 +773,128 @@ export function createWorkspaceManager(options: WorkspaceManagerOptions) {
     if (!st.isFile()) throw new WorkspaceError(`${rel} is not a file.`, 400);
     if (st.size > MAX_RAW_BYTES) throw new WorkspaceError(`${rel} is too large to preview.`, 413);
     return { data: fs.readFileSync(abs), mime: MIME_TYPES[extOf(rel)] || "application/octet-stream", rel };
+  }
+
+  // ---- pasted paths ------------------------------------------------------------------------------------------------
+
+  /**
+   * Looks at a path the user pasted into the message box. With `shorten`, trailing words are dropped until a path that
+   * exists is found, so "C:\\My Projects\\app please fix the bug" still resolves to the folder.
+   */
+  function inspectPath(input: string, shorten = false) {
+    const first = normalizePathInput(input);
+    const candidates: string[] = [];
+    if (first) candidates.push(first);
+    if (shorten) {
+      let cur = first;
+      for (let i = 0; i < 12; i++) {
+        const idx = Math.max(cur.lastIndexOf(" "), cur.lastIndexOf("\t"));
+        if (idx <= 2) break;
+        cur = cur.slice(0, idx).replace(/[,;:]+$/, "");
+        if (cur) candidates.push(cur);
+      }
+    }
+    for (const cand of candidates) {
+      if (!path.isAbsolute(cand) || cand.includes("\0")) continue;
+      let st: fs.Stats;
+      try {
+        st = fs.statSync(cand);
+      } catch {
+        continue;
+      }
+      const abs = path.resolve(cand);
+      let real = abs;
+      try {
+        real = fs.realpathSync(abs);
+      } catch {
+        // keep abs
+      }
+      const kind: "dir" | "file" = st.isDirectory() ? "dir" : "file";
+      const folder = kind === "dir" ? real : path.dirname(real);
+      let blocked: string | null = null;
+      try {
+        validateRoot(folder);
+      } catch (e: any) {
+        blocked = e?.message || "This folder cannot be linked.";
+      }
+      // already inside a linked folder? then no new link is needed
+      let insideId: string | null = null;
+      let insideRel: string | null = null;
+      for (const w of loadRegistry()) {
+        if (isInside(w.rootPath, real)) {
+          insideId = w.id;
+          insideRel = toPosix(path.relative(w.rootPath, real)) || ".";
+          break;
+        }
+      }
+      return {
+        exists: true as const,
+        matched: cand,
+        kind,
+        name: path.basename(real) || real,
+        folder,
+        file: kind === "file" ? path.basename(real) : null,
+        blocked,
+        insideId,
+        insideRel,
+      };
+    }
+    return { exists: false as const, matched: first, kind: "none" as const, name: "", folder: "", file: null, blocked: null as string | null, insideId: null as string | null, insideRel: null as string | null };
+  }
+
+  // ---- "@" file mentions -------------------------------------------------------------------------------------------
+
+  function quickFind(wsId: string, query: string, limit = 12) {
+    const ws = get(wsId);
+    const q = String(query || "").toLowerCase().trim();
+    if (!q) {
+      return listEntries(wsId, ".").entries.filter((e) => !e.ignored).slice(0, limit).map((e) => ({ path: e.path, type: e.type as "dir" | "file" | "symlink" }));
+    }
+    const subseq = (hay: string) => {
+      let i = 0;
+      for (const ch of hay) if (ch === q[i]) i++;
+      return i === q.length;
+    };
+    const scored: Array<{ path: string; type: "dir" | "file"; score: number }> = [];
+    const dirSeen = new Set<string>();
+    const deadline = Date.now() + 1500;
+    for (const f of walkFiles(ws.rootPath, ws.rootPath, ws, deadline)) {
+      if (sensitiveReason(f.rel)) continue;
+      const lower = f.rel.toLowerCase();
+      const base = lower.split("/").pop() || "";
+      let score = 0;
+      if (base === q) score = 6;
+      else if (base.startsWith(q)) score = 4;
+      else if (base.includes(q)) score = 3;
+      else if (lower.includes(q)) score = 2;
+      else if (q.length >= 3 && subseq(base)) score = 1;
+      if (score) scored.push({ path: f.rel, type: "file", score: score - f.rel.length / 1000 });
+      // folders whose own name matches
+      const segs = f.rel.split("/");
+      for (let i = 1; i < segs.length; i++) {
+        const dir = segs.slice(0, i).join("/");
+        if (dirSeen.has(dir)) continue;
+        dirSeen.add(dir);
+        const dname = segs[i - 1].toLowerCase();
+        if (dname.includes(q)) scored.push({ path: dir, type: "dir", score: (dname.startsWith(q) ? 4 : 2.5) - dir.length / 1000 });
+      }
+      if (scored.length > 600) break;
+    }
+    scored.sort((a, b) => b.score - a.score);
+    return scored.slice(0, limit).map(({ path: p, type }) => ({ path: p, type }));
+  }
+
+  /** Current git branch (read from .git/HEAD; no git binary needed). */
+  function gitBranch(wsId: string): string | null {
+    const ws = get(wsId);
+    try {
+      const head = fs.readFileSync(path.join(ws.rootPath, ".git", "HEAD"), "utf8").trim();
+      const m = /^ref:\s*refs\/heads\/(.+)$/.exec(head);
+      if (m) return m[1];
+      return /^[0-9a-f]{7,40}$/i.test(head) ? `detached ${head.slice(0, 7)}` : null;
+    } catch {
+      return null;
+    }
   }
 
   function* walkFiles(root: string, start: string, ws: WorkspaceRecord, deadline: number): Generator<{ abs: string; rel: string }> {
@@ -1328,6 +1472,9 @@ export function createWorkspaceManager(options: WorkspaceManagerOptions) {
     listEntries,
     readFile,
     readRaw,
+    inspectPath,
+    quickFind,
+    gitBranch,
     search,
     findFiles,
     projectMap,

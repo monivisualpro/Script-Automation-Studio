@@ -14,9 +14,6 @@ in Script Automation Studio, detailing its exact purpose and optimal settings.
 • DAY / NIGHT THEME TOGGLE (☀️ Day / 🌙 Night):
   Switches between high-contrast light mode and dark mode for eye safety.
 
-• IMAGE STUDIO BUTTON (Wand Icon):
-  Opens AI Image Generation Studio to generate thumbnails, scenes, or B-roll visuals.
-
 • SETTINGS BUTTON (Gear Icon):
   Opens AI Model selector (Gemini 2.5 Flash, Gemini Pro), temperature, & safety settings.
 
@@ -47,6 +44,23 @@ in Script Automation Studio, detailing its exact purpose and optimal settings.
 • DOWNLOAD SCRIPT (.TXT / .MD): Saves script directly to your local computer.
 • SHOTS CALCULATOR (SCENE SPLITTER): Divides script into timestamped camera scenes.
 • AUDIO VOICE SIMULATOR (TTS): Converts text to speech audio preview inside studio.
+
+--------------------------------------------------------------------------------
+AI WORKSPACE & LOCAL ENGINE CONTROLS (v1.2.0)
+--------------------------------------------------------------------------------
+• LOCAL ENGINE FOLDER (BROWSE... / USE FOLDER / RESET DEFAULT): One folder for the engine. The app
+  creates bin (llama-server) and models (.gguf) inside it.
+• SCENES BOX + CALC: Number of storyboard scenes (1-500). Calc turns video length / shot time into scenes.
+• GENERATE SCENE PROMPTS: Writes the scenes in small batches; they type out live. Failed scenes show Regen.
+• FOLDERS... BUTTON: Link a project folder (paste a path or Browse) for the AI to work on.
+• CHAT / AGENT MODE SWITCH: Chat is read-only; Agent works on its own and edits files.
+• SHIELD NEXT TO "+": Read-only, Ask before changes, or Auto-apply file edits (on by default).
+  Shell commands always ask for approval.
+• REVIEW BAR ("N files changed"): Review each file, Undo all, or Keep the changes.
+• START & ACTIVATE BUILT-IN ENGINE: Loads the selected .gguf model. Large models can take
+  several minutes; the progress bar and Engine Log show the status.
+• CONTEXT SIZE / GPU LAYERS: 8192 and -ngl 99 suit a 14B model on a 16 GB GPU. The engine
+  retries automatically with smaller values if the GPU runs out of memory.
 
 ================================================================================
 Keep this reference guide handy for quick studio navigation!

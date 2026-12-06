@@ -18,6 +18,7 @@ import {
   type ToolName,
 } from "./agentProtocol.ts";
 import { asBool, asInt, asString, runReadTool, toChangeRequest } from "./agentTools.ts";
+import { fetchPage, WebFetchError, type FetchedPage } from "./webFetch.ts";
 
 export interface AgentRouteDeps {
   verifyUserAuth: express.RequestHandler;
@@ -32,6 +33,7 @@ export interface AgentRouteDeps {
   /** Test hooks: where to keep registry/checkpoints, and which folder is "the software". */
   dataDir?: string;
   appRoot?: string | null;
+  fetchPageImpl?: (url: string) => Promise<FetchedPage>;
 }
 
 /** Finds this app's own folder (source checkout or packaged app) so the AI can read the software's code. */
@@ -113,6 +115,26 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
     }
   });
 
+  /** What is this pasted path? (folder / file / missing / blocked / already inside a linked folder) */
+  app.post("/api/workspaces/inspect-path", (req, res) => {
+    try {
+      const raw = asString(req.body?.path);
+      if (!raw || raw.length > 1500) return res.json({ exists: false });
+      res.json(mgr.inspectPath(raw, asBool(req.body?.shorten)));
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
+  /** "@" mentions: search files and folders in the linked folder. */
+  app.get("/api/workspaces/:id/find", (req, res) => {
+    try {
+      res.json({ results: mgr.quickFind(req.params.id, asString(req.query.q), 12) });
+    } catch (e) {
+      fail(res, e);
+    }
+  });
+
   app.post("/api/workspaces/pick-folder", async (_req, res) => {
     if (picking) return res.status(409).json({ error: "A folder dialog is already open." });
     picking = true;
@@ -167,7 +189,9 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
 
   app.get("/api/workspaces/:id/tree", (req, res) => {
     try {
-      res.json(mgr.listEntries(req.params.id, asString(req.query.path, ".")));
+      const rel = asString(req.query.path, ".");
+      const listing = mgr.listEntries(req.params.id, rel);
+      res.json(rel === "." || rel === "" ? { ...listing, branch: mgr.gitBranch(req.params.id) } : listing);
     } catch (e) {
       fail(res, e);
     }
@@ -269,7 +293,8 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
         userInstruction: asString(req.body?.systemInstruction),
         compact,
       });
-      const history = trimConversation(messages, compact ? 7000 : 120_000);
+      // local models: a bit more history than before (a 14B model at 8k context easily holds ~16k characters of conversation)
+      const history = trimConversation(messages, compact ? 14_000 : 120_000);
 
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
@@ -290,6 +315,8 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
           providerConfig,
           fallbackApiKey: req.userApiKey,
           signal: abortController.signal,
+          // local models default to 2048 output tokens, which cuts file writes in half
+          maxTokens: compact ? 4096 : undefined,
         },
         { onDelta: (text) => send({ type: "delta", text }) }
       );
@@ -339,7 +366,18 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
 
   // ---- run one tool call (reads run immediately; changes return a preview that must be approved) ---------------------
 
-  app.post("/api/agent/tool", (req, res) => {
+  /** Pre-fetch a link the user pasted, so it can be attached to their message as context. */
+  app.post("/api/agent/fetch-url", async (req, res) => {
+    try {
+      const page = await (deps.fetchPageImpl ?? fetchPage)(asString(req.body?.url));
+      res.json({ ok: true, url: page.url, finalUrl: page.finalUrl, title: page.title, text: page.text, truncated: page.truncated, contentType: page.contentType });
+    } catch (e: any) {
+      if (e instanceof WebFetchError) return res.status(e.status).json({ error: e.message });
+      fail(res, e);
+    }
+  });
+
+  app.post("/api/agent/tool", async (req, res) => {
     try {
       const mode: "chat" | "agent" = req.body?.mode === "agent" ? "agent" : "chat";
       const rawTool = asString(req.body?.call?.tool) as ToolName;
@@ -355,7 +393,7 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
         const requested = asString(req.body?.workspaceId);
         const wsId = useApp ? "app" : requested || "app";
         try {
-          return answer(true, runReadTool(mgr, wsId, call));
+          return answer(true, await runReadTool(mgr, wsId, call, deps.fetchPageImpl));
         } catch (e) {
           if (e instanceof WorkspaceError) return answer(false, e.message);
           throw e;

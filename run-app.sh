@@ -98,7 +98,6 @@ fi
 
 APP_URL="http://localhost:${PORT_VALUE}"
 export AUTO_OPEN_BROWSER="$OPEN_BROWSER"
-export HOST="127.0.0.1"
 
 if [[ "$PROD_MODE" == true ]]; then
   if [[ "$REBUILD" == true || ! -f "dist/server.cjs" || ! -f "dist/index.html" ]]; then

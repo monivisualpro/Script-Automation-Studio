@@ -60,12 +60,14 @@ export function useAgentFolders() {
   // null = no folder: plain chat
   const [selectedId, setSelectedIdState] = useState<string | null>(() => safeGet(LS_SELECTED) || null);
   const [mode, setModeState] = useState<AgentMode>(() => (safeGet(LS_MODE) === "agent" ? "agent" : "chat"));
-  const [autoApply, setAutoApply] = useState<boolean>(() => safeGet(LS_AUTO) === "1");
+  // Self-working by default: file edits are applied without asking (every change can be undone, commands still ask).
+  const [autoApply, setAutoApply] = useState<boolean>(() => safeGet(LS_AUTO) !== "0");
   const [livePreview, setLivePreview] = useState<boolean>(() => safeGet(LS_LIVE) !== "0");
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);
 
+  const [branch, setBranch] = useState<string | null>(null);
   const [tree, setTree] = useState<Record<string, TreeEntry[]>>({});
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
   const [changes, setChanges] = useState<Array<{ id: string; ts: number; summary: string; undoable: boolean; undone?: boolean }>>([]);
@@ -122,8 +124,9 @@ export function useAgentFolders() {
 
   const loadTree = useCallback(async (wsId: string, rel: string) => {
     try {
-      const data = await agentApi<{ entries: TreeEntry[] }>(`/api/workspaces/${wsId}/tree?path=${encodeURIComponent(rel)}`);
+      const data = await agentApi<{ entries: TreeEntry[]; branch?: string | null }>(`/api/workspaces/${wsId}/tree?path=${encodeURIComponent(rel)}`);
       setTree((t) => ({ ...t, [`${wsId}:${rel}`]: data.entries }));
+      if (rel === "." && data.branch !== undefined) setBranch(data.branch);
     } catch (e: any) {
       setBanner(e?.message || "Could not read the folder.");
     }
@@ -145,51 +148,56 @@ export function useAgentFolders() {
     setTabs([]);
     setActiveTabId(null);
     setChanges([]);
+    setBranch(null);
     if (!selectedId) return;
     void loadTree(selectedId, ".");
     void refreshChanges(selectedId);
   }, [selectedId, loadTree, refreshChanges]);
 
-  const linkPath = async (pathInput: string): Promise<boolean> => {
+  /** Links a folder. `select: false` links it without making it this conversation's folder (used by the project dialog). */
+  const linkPath = async (pathInput: string, select = true): Promise<WorkspaceInfo | null> => {
     const p = pathInput.trim();
-    if (!p) return false;
+    if (!p) return null;
     setBusy(true);
     setBanner(null);
     try {
       const data = await agentApi<{ workspace: WorkspaceInfo }>("/api/workspaces/link", { method: "POST", body: JSON.stringify({ path: p }) });
       await refreshWorkspaces();
-      setSelectedId(data.workspace.id);
-      return true;
+      if (select) setSelectedId(data.workspace.id);
+      return data.workspace;
     } catch (e: any) {
       setBanner(e?.message || "Could not link that folder.");
-      return false;
+      return null;
     } finally {
       setBusy(false);
     }
   };
 
-  const browseFolder = async () => {
+  const browseFolder = async (select = true): Promise<WorkspaceInfo | null> => {
     setBusy(true);
     setBanner(null);
     try {
       const data = await agentApi<{ cancelled?: boolean; workspace?: WorkspaceInfo }>("/api/workspaces/pick-folder", { method: "POST", body: "{}" });
       if (data.workspace) {
         await refreshWorkspaces();
-        setSelectedId(data.workspace.id);
+        if (select) setSelectedId(data.workspace.id);
+        return data.workspace;
       }
+      return null;
     } catch (e: any) {
       setBanner(e?.message || "The folder dialog could not be opened. Paste the folder path instead.");
+      return null;
     } finally {
       setBusy(false);
     }
   };
 
-  const uploadFolder = async (fileList: FileList | null) => {
-    if (!fileList || fileList.length === 0) return;
+  const uploadFolder = async (fileList: FileList | null, select = true): Promise<WorkspaceInfo | null> => {
+    if (!fileList || fileList.length === 0) return null;
     const all = Array.from(fileList);
     if (all.length > 5000) {
       setBanner(`That folder has ${all.length} files (limit 5000). Link it by path instead, or upload a smaller folder.`);
-      return;
+      return null;
     }
     setBanner(null);
     try {
@@ -217,11 +225,13 @@ export function useAgentFolders() {
       await flush();
       setUploadProgress(null);
       await refreshWorkspaces();
-      setSelectedId(workspace.id);
+      if (select) setSelectedId(workspace.id);
       setBanner(`Uploaded ${usable.length} files into a managed copy (${all.length - usable.length} skipped: junk folders or files over 5 MB). The AI edits this copy, not your original.`);
+      return workspace;
     } catch (e: any) {
       setUploadProgress(null);
       setBanner(e?.message || "Upload failed.");
+      return null;
     }
   };
 
@@ -354,7 +364,7 @@ export function useAgentFolders() {
     banner, setBanner, busy, uploadProgress,
     refreshWorkspaces, linkPath, browseFolder, uploadFolder, updateSettings, removeWorkspace,
     // tree / changes
-    tree, expanded, toggleDir, loadTree, changes, undoChange,
+    tree, expanded, toggleDir, loadTree, changes, undoChange, branch,
     // preview
     tabs, activeTabId, setActiveTabId, panelOpen, setPanelOpen, nonce,
     openFilePreview, openSnippet, upsertDraft, showDraft, closeTab, setTabView,

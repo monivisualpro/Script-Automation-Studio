@@ -38,14 +38,17 @@ jobs:
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xz-utils
 
-      - name: Prepare Clean OS Lockfile
-        run: node -e "try{require('fs').unlinkSync('package-lock.json')}catch{}"
-
       - name: Install Dependencies
-        run: npm install --no-audit --no-fund
+        shell: bash
+        # Reproducible when package-lock.json is committed (run `npm install` once locally and commit it).
+        run: |
+          if [ -f package-lock.json ]; then npm ci --no-audit --no-fund; else npm install --no-audit --no-fund; fi
 
       - name: Type Check
         run: npm run lint
+
+      - name: Unit Tests
+        run: npm test
 
       - name: Build Native Desktop Installers & Portable Archives
         env:

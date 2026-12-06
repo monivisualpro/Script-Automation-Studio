@@ -23,6 +23,8 @@ export interface GenerationRequestOptions {
   userAiClient?: GoogleGenAI;
   providerConfig?: AIProviderConfig;
   fallbackApiKey?: string;
+  /** Hard cap on generated tokens (used for local models so a looping model cannot fill the whole context). */
+  maxTokens?: number;
 }
 
 export interface GenerationResult {
@@ -183,7 +185,7 @@ export function formatProviderErrorMessage(provider: AIProviderType, err: any): 
 
   if (provider === "gemini") {
     if (errStr.includes("API_KEY_SERVICE_BLOCKED") || errStr.includes("API_KEY_INVALID") || errStr.includes("API key not valid")) {
-      return "Google Gemini API Key (AIzaSy... or AQ...) was rejected or lacks Generative Language / Vertex Express API permission. Verify your key in Settings or switch to OpenAI / Claude / Local Engine.";
+      return "Google Gemini API Key (AIzaSy... or AQ...) was rejected. Create a Gemini key at https://aistudio.google.com/api-keys and paste it in Configure AI Provider, or switch to OpenAI / Claude / Local Engine.";
     }
     if (errStr.includes("RESOURCE_EXHAUSTED") || errStr.includes("429")) {
       return "Gemini rate limit exceeded. Please wait a moment or switch models.";
@@ -451,7 +453,22 @@ async function executeLocalLLM(
     model: modelToUse,
     messages,
     temperature: options.temperature !== undefined ? options.temperature : 0.7,
+    // Small local models love to loop and repeat paragraphs. These samplers discourage that
+    // (unknown fields are ignored by servers that do not support them).
+    repeat_penalty: 1.1,
+    repeat_last_n: 512,
+    frequency_penalty: 0.25,
+    presence_penalty: 0.15,
+    dry_multiplier: 0.8,
+    dry_base: 1.75,
+    dry_allowed_length: 3,
   };
+  // Never let generation run unbounded: without a cap a looping model keeps repeating until the context is full.
+  if (typeof options.maxTokens === "number" && options.maxTokens > 0) {
+    payload.max_tokens = Math.floor(options.maxTokens);
+  } else if (options.responseMimeType !== "application/json") {
+    payload.max_tokens = 8192;
+  }
 
   try {
     const res = await fetch(`${baseUrl}/chat/completions`, {
@@ -502,6 +519,8 @@ export interface ChatRequestOptions {
   providerConfig?: AIProviderConfig;
   fallbackApiKey?: string;
   signal?: AbortSignal;
+  /** Output cap for local models (file-writing agent replies need more than the 2048 chat default). */
+  maxTokens?: number;
 }
 
 export interface ChatStreamCallbacks {
@@ -1140,7 +1159,7 @@ function buildLocalChatRequest(options: ChatRequestOptions, config: AIProviderCo
   const bodyPayload = {
     model: modelToUse,
     messages,
-    max_tokens: 2048,
+    max_tokens: options.maxTokens && options.maxTokens > 0 ? Math.floor(options.maxTokens) : 2048,
     temperature: options.temperature !== undefined ? options.temperature : 0.7,
   };
 

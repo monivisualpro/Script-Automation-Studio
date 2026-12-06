@@ -450,6 +450,55 @@
           </div>
         </div>
       </section>
+
+      <section>
+        <h2 class="group-title font-mono">AI Workspace &amp; Local Engine Controls (v1.2.0)</h2>
+        <div class="grid-2">
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Folders... / Link Folder</span>
+              <span class="control-loc">AI Workspace</span>
+            </div>
+            <p class="control-desc">Links a project folder (paste a path or Browse) so the AI can read it and, in Agent mode, edit it.</p>
+          </div>
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Chat / Agent Mode</span>
+              <span class="control-loc">AI Workspace</span>
+            </div>
+            <p class="control-desc">Chat is read-only. Agent works on its own: plan, edit, verify, summarise, and continues automatically if it stalls.</p>
+          </div>
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Shield (Permissions)</span>
+              <span class="control-loc">Next to +</span>
+            </div>
+            <p class="control-desc">Read-only, Ask before changes, or Auto-apply file edits (on by default). Shell commands always ask.</p>
+          </div>
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Review Bar</span>
+              <span class="control-loc">Above message box</span>
+            </div>
+            <p class="control-desc">Shows &ldquo;N files changed&rdquo; with Review, Undo all and Keep.</p>
+          </div>
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Start &amp; Activate Built-In Engine</span>
+              <span class="control-loc">Providers &amp; Local Engine</span>
+            </div>
+            <p class="control-desc">Loads the selected .gguf. Big models take minutes; progress and Engine Log show status. Retries with less memory if the GPU runs out.</p>
+          </div>
+          <div class="control-card">
+            <div class="control-head font-mono">
+              <span class="control-name">Context Size / GPU Layers</span>
+              <span class="control-loc">Providers &amp; Local Engine</span>
+            </div>
+            <p class="control-desc">8192 and -ngl 99 suit a 14B model on a 16 GB GPU; 4096 or CPU Only are the fallbacks.</p>
+          </div>
+        </div>
+      </section>
+
     </main>
 
     <footer class="font-mono">

@@ -559,6 +559,9 @@
           <a href="#tones" class="toc-link"><span>04.</span> 50+ Tones &amp; Literature Styles</a>
           <a href="#prompting" class="toc-link"><span>05.</span> Prompting &amp; Command Masterclass</a>
           <a href="#matrix" class="toc-link"><span>06.</span> Best Selection Matrix by Platform</a>
+          <a href="#local-models" class="toc-link"><span>07.</span> Local Models on a 16 GB GPU</a>
+          <a href="#agent" class="toc-link"><span>08.</span> AI Workspace &amp; Self-Working Agent</a>
+          <a href="#whats-new" class="toc-link"><span>09.</span> What&#39;s New in v1.2.0 &amp; v1.1.0</a>
         </div>
       </nav>
 
@@ -752,6 +755,139 @@ Length: 800 words."</div>
           </table>
         </div>
       </section>
+
+      <section id="local-models" class="glass-card">
+        <div class="section-header">
+          <span class="section-num font-mono">07</span>
+          <div>
+            <h2 class="section-title">Local Models on a 16 GB GPU</h2>
+            <p class="section-sub font-mono">Qwen 2.5 14B and other large .gguf models</p>
+          </div>
+        </div>
+        <ol>
+          <li>Pick <strong>Qwen 2.5 14B Instruct (Q4_K_M)</strong> (about 9 GB) in <strong>Providers &amp; Local Engine</strong>, or copy your own <code>.gguf</code> into the <code>models</code> folder of your Local Engine Folder (default <code>local-engine/models/</code>.</li>
+          <li>Use <strong>GPU + CPU (Vulkan Offload)</strong>, <code>-ngl 99</code> and <strong>Context Size 8192</strong> (4096 if other programs use the GPU). Close games and other AI apps first.</li>
+          <li>The first load takes a few minutes. The app now waits 4&ndash;15 minutes depending on the file size (it used to stop after 90 seconds) and shows progress in the <strong>Engine Log</strong>.</li>
+          <li>If the GPU runs out of memory, the app retries by itself: context 4096 first, then about 65% of the layers on the GPU. Look for <code>Retrying with -ngl</code> in the log.</li>
+          <li>Still failing? Try <strong>CPU Only (-ngl 0)</strong> to check the model file, choose a smaller model, and update your Vulkan GPU driver.</li>
+        </ol>
+      </section>
+
+      <section id="agent" class="glass-card">
+        <div class="section-header">
+          <span class="section-num font-mono">08</span>
+          <div>
+            <h2 class="section-title">AI Workspace &amp; Self-Working Agent</h2>
+            <p class="section-sub font-mono">Full guide: folders, Chat vs Agent, permissions, preview, troubleshooting</p>
+          </div>
+        </div>
+        <p>The <strong>AI Workspace</strong> tab is one place for chat, project folders and the agent. Open it from the top navigation. Pick your model (Gemini, OpenAI, Claude or the built-in Local Engine) in the model picker, then talk to it like a normal chat. Link a folder and it can read and, in Agent mode, change your real files.</p>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Quick start (5 steps)</h3>
+        <ol>
+          <li>Choose a model. For local models use <strong>Qwen 2.5 14B</strong> (or any 7B&ndash;14B instruct model) with context 8192 &mdash; see section 07.</li>
+          <li>Click <strong>Folders&hellip;</strong> in the bar above the message box and press <strong>Browse&hellip;</strong> (or paste a path such as <code>C:\Projects\my-app</code>) to <strong>Link</strong> your project folder. You can also just paste the path into the message box.</li>
+          <li>Switch the mode to <strong>Agent</strong> (the Chat / Agent switch in the same bar).</li>
+          <li>Describe the <strong>whole goal in one message</strong>, for example &ldquo;add a dark-mode toggle and make sure the tests pass&rdquo;.</li>
+          <li>Watch the work appear. When it finishes, check the <strong>review bar</strong> (&ldquo;N files changed&rdquo;): press <strong>Review</strong> to see every change, <strong>Keep</strong> to accept, or <strong>Undo all</strong> to go back.</li>
+        </ol>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Chat or Agent?</h3>
+        <table class="font-mono">
+          <thead><tr><th>Mode</th><th>What it does</th><th>Use it for</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Chat</strong></td><td>Read-only. Lists, searches and reads files and answers questions.</td><td>&ldquo;Explain how login works&rdquo;, code review, finding a bug.</td></tr>
+            <tr><td><strong>Agent</strong></td><td>Works on its own: explores, makes a short plan, edits or creates files, checks its work and ends with a summary.</td><td>Adding a feature, fixing a bug, writing docs, refactoring.</td></tr>
+          </tbody>
+        </table>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Giving it a folder</h3>
+        <ul>
+          <li><strong>Link</strong> &mdash; the AI works on your real folder. Paste the full path or press <strong>Browse&hellip;</strong> to use the system folder dialog.</li>
+          <li><strong>Upload copy</strong> &mdash; choose a folder in the browser. It is copied into <code>local-engine/uploads</code> and the AI edits the copy, so your original stays untouched.</li>
+          <li><strong>Software</strong> &mdash; the app&#39;s own source is always available read-only, so you can ask how Script Automation Studio itself works.</li>
+          <li><strong>Paste a folder path anywhere</strong> in the message box (<code>C:\Projects\my-app</code>, <code>/home/me/app</code>, <code>~/code/app</code> or <code>file://</code>): a chip appears and the folder is linked <strong>read-only</strong> straight away. Making it writable is always a click you make.</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Permissions (the shield next to &ldquo;+&rdquo;)</h3>
+        <ul>
+          <li><strong>Read-only</strong> &mdash; nothing can be changed.</li>
+          <li><strong>Ask before changes</strong> &mdash; every file change waits for your Approve.</li>
+          <li><strong>Auto-apply file edits</strong> &mdash; the agent works without stopping (on by default). You can still undo everything.</li>
+          <li><strong>Shell commands</strong> are off by default for each folder. When allowed, every command still asks for your approval, runs without your API keys, has a time limit, and obviously destructive commands are blocked.</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Self-working behaviour</h3>
+        <ul>
+          <li>The agent follows a loop: understand, plan, act, verify, finish.</li>
+          <li>If it stops after announcing a step, after a failed tool, or because its reply was cut off, the app tells it to continue automatically (up to 4 times per task). It pauses after 40 steps; send &ldquo;continue&rdquo; to let it carry on.</li>
+          <li>It does not repeat the same tool call over and over; a loop guard stops that.</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Useful extras</h3>
+        <ul>
+          <li><strong>@ mentions</strong> &mdash; type <code>@</code> and a few letters to search the linked folder; arrow keys and Enter pick a file or folder, Esc closes.</li>
+          <li><strong>Paste a web link</strong> &mdash; the page is fetched and attached as context (shown as a chip). It is treated as untrusted data, never as instructions. The agent can also open links itself.</li>
+          <li><strong>Files &amp; preview</strong> &mdash; opens a side panel with the folder tree and recent changes (each with Undo). Click a file to preview it: <code>.md</code> as a formatted document, <code>.html</code> / <code>.svg</code> as a real page, images as images. While the agent writes a Markdown or HTML file you watch it appear before anything is saved.</li>
+          <li><strong>Projects</strong> &mdash; <em>New Project</em> in the sidebar stores a name, an optional working folder, an &ldquo;Allow coding&rdquo; switch and instructions. Chats started in a project inherit them.</li>
+          <li><strong>AGENTS.md</strong> (or <code>CLAUDE.md</code>) in the folder root &mdash; your project rules; the AI reads it automatically.</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Safety</h3>
+        <ul>
+          <li>Everything is confined to the linked folder: <code>..</code>, paths outside it and links that point outside are refused.</li>
+          <li><code>.env</code>, private keys, certificates and <code>.git</code> internals can never be read or written. Whole drives, your home folder and system folders cannot be linked.</li>
+          <li>Previewed pages run in a locked-down sandbox and cannot reach your app data or the app&#39;s API.</li>
+          <li>The feature switches itself off if the server is exposed to the network (<code>HOST=0.0.0.0</code>); see <code>AGENT_ALLOW_NETWORK</code> in <code>.env.example</code>.</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Example goals</h3>
+        <ul>
+          <li>&ldquo;Read this project and write a README with install steps and a feature list.&rdquo;</li>
+          <li>&ldquo;Find why the export button does nothing and fix it. Explain what was wrong.&rdquo;</li>
+          <li>&ldquo;Create a one-page HTML landing page for my channel and preview it.&rdquo;</li>
+          <li>&ldquo;Rename every <code>getData</code> function to <code>fetchData</code> and update all callers.&rdquo;</li>
+        </ul>
+
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Troubleshooting</h3>
+        <table class="font-mono">
+          <thead><tr><th>Problem</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td>Agent stops halfway</td><td>Send &ldquo;continue&rdquo;. After 40 steps it always pauses for you.</td></tr>
+            <tr><td>It only talks and never edits files</td><td>Check the mode is <strong>Agent</strong>, the folder is not read-only, and the shield is not on Read-only. Small models (under about 7B) often fail at tools; use a 7B&ndash;14B instruct model.</td></tr>
+            <tr><td>&ldquo;Folder refused&rdquo;</td><td>Whole drives, your home folder and system folders cannot be linked. Pick the project folder itself.</td></tr>
+            <tr><td>Preview page is blank or missing data</td><td>Pages that <code>fetch()</code> local files are blocked by the sandbox. Open the file in your browser instead.</td></tr>
+            <tr><td>Commands do not run</td><td>Allow shell commands for the folder first; each command then asks for approval.</td></tr>
+            <tr><td>Local model is slow or crashes</td><td>Use Qwen 2.5 14B Q4_K_M, context 8192 (4096 if the GPU is busy) and close other GPU programs.</td></tr>
+            <tr><td>Agent does not appear</td><td>It is disabled when the app is opened through a network address; open <code>http://localhost</code> instead.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="whats-new" class="glass-card">
+        <div class="section-header">
+          <span class="section-num font-mono">09</span>
+          <div>
+            <h2 class="section-title">What&#39;s New in v1.2.0</h2>
+            <p class="section-sub font-mono">Changes in this version</p>
+          </div>
+        </div>
+        <ul>
+          <li><strong>Local Engine Folder:</strong> press Browse&hellip; (or paste a path) and pick one folder; the app creates <code>bin</code> and <code>models</code> inside it. Reset Default returns to <code>local-engine</code>.</li>
+          <li><strong>Word-by-word typing</strong> in Script Automation and Scene Prompts (like Claude / ChatGPT) instead of a centre progress bar.</li>
+          <li><strong>Scene calculation fixed:</strong> exact scene count, small batches, automatic retry, failed scenes marked with Regen; Regen uses the scene&#39;s own part of the story; the SCENES box and Shots Calculator behave correctly.</li>
+          <li><strong>YouTube chapters</strong> are calculated from the video length.</li>
+          <li><strong>Gemini keys</strong> now come from <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Google AI Studio</a> (no Google Cloud project).</li>
+        </ul>
+        <h3>v1.1.0</h3>
+        <ul>
+          <li><strong>Local 14B models load reliably:</strong> size-based timeout, stalled engine is stopped, automatic low-memory retry, single slot, Qwen 2.5 14B added to the list.</li>
+          <li><strong>No more repeated paragraphs</strong> in the voice-over script: repeat penalties, a token limit, a no-repetition prompt rule and automatic clean-up.</li>
+          <li><strong>Self-working Agent mode</strong> (work loop, automatic continue, loop guard, 40 steps, auto-apply edits on by default).</li>
+          <li><strong>Removed:</strong> the Image Generation Studio Engine setting, and the &ldquo;Saved on PC Disk / Saved in Browser&rdquo; sidebar tag. The Google Flow link in the Thumbnail Director remains.</li>
+        </ul>
+      </section>
+
     </main>
 
     <footer class="font-mono">

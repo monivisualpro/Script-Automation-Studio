@@ -14,6 +14,9 @@ TABLE OF CONTENTS
 4. Prompting & Command Guide (How to write inputs for best AI results)
 5. Best Selection Matrix by Platform (YouTube, Reels, TikTok, Podcasts)
 6. Troubleshooting & Power Features
+7. Local Models on a 16 GB GPU (Qwen 2.5 14B)
+8. AI Workspace & Self-Working Agent
+9. What's New in v1.2.0 (and v1.1.0)
 
 ================================================================================
 1. PLATFORM OVERVIEW & ARCHITECTURE
@@ -162,6 +165,118 @@ RULE 2: Combine Complementary Settings
    - Transformation: Roman Urdu / Hindi Creator
    - Tone: Warm Friendly Conversational or Engaging Food Blogger Vibe
    - Greetings: Assalamualaikum / Hey Everyone
+
+================================================================================
+7. LOCAL MODELS ON A 16 GB GPU (QWEN 2.5 14B)
+================================================================================
+1) Open Providers & Local Engine and pick "Qwen 2.5 14B Instruct (Q4_K_M)" (about 9 GB),
+   or copy your own .gguf file into local-engine/models/.
+2) Use GPU + CPU (Vulkan Offload), -ngl 99 and Context Size 8192
+   (use 4096 if other programs are using the GPU). Close games, browsers with
+   hardware acceleration and other AI apps first.
+3) The first load takes a few minutes (the file is read from disk). The progress
+   bar and Engine Log show what is happening. The app now waits 4-15 minutes,
+   depending on the model size, instead of giving up after 90 seconds.
+4) If the GPU runs out of memory the app retries by itself: first with context 4096,
+   then with about 65% of the layers on the GPU. Look for "Retrying with -ngl" in the log.
+5) Still failing? Copy the last lines of the Engine Log, try CPU Only (-ngl 0) to check the
+   model file, choose a smaller model, and update your Vulkan GPU driver.
+
+================================================================================
+8. AI WORKSPACE & SELF-WORKING AGENT
+================================================================================
+The AI Workspace tab is one place for chat, project folders and the agent. Pick a model
+(Gemini, OpenAI, Claude or the built-in Local Engine). Link a folder and it can read and,
+in Agent mode, change your real files.
+
+QUICK START
+  1. Choose a model. For local models use Qwen 2.5 14B (or any 7B-14B instruct), context 8192.
+  2. Click "Folders..." above the message box, press Browse... (or paste a path such as
+     C:\Projects\my-app) to Link the folder. You can also paste the path into the message box.
+  3. Switch the mode to Agent.
+  4. Describe the WHOLE goal in one message, e.g. "add a dark-mode toggle and make sure the
+     tests pass".
+  5. When it finishes, check the review bar ("N files changed"): Review, Keep, or Undo all.
+
+CHAT OR AGENT?
+  - Chat  : read-only. Lists, searches and reads files; answers questions.
+  - Agent : works on its own: explores, plans, edits or creates files, checks its work and
+            ends with a short summary.
+
+GIVING IT A FOLDER
+  - Link        : the AI works on your real folder (paste a path or Browse...).
+  - Upload copy : copied into local-engine/uploads; the AI edits the copy, your original is safe.
+  - Software    : the app's own source, read-only, to ask how the app works.
+  - Paste a folder path anywhere in the message box: a chip appears and the folder is linked
+    READ-ONLY. Making it writable is always your click.
+
+PERMISSIONS (shield next to "+")
+  - Read-only / Ask before changes / Auto-apply file edits (on by default).
+  - Shell commands are off by default per folder; each command still asks for approval, runs
+    without your API keys, has a time limit, and destructive commands are blocked.
+
+SELF-WORKING BEHAVIOUR
+  - Work loop: understand, plan, act, verify, finish.
+  - If it stops after announcing a step, after a failed tool, or because its reply was cut off,
+    the app tells it to continue automatically (up to 4 times per task). It pauses after 40
+    steps; send "continue". A loop guard stops repeated identical tool calls.
+
+USEFUL EXTRAS
+  - @ mentions: type @ to search the folder; arrows + Enter pick, Esc closes.
+  - Paste a web link: fetched and attached as untrusted context. The agent can open links too.
+  - Files & preview: folder tree and recent changes (with Undo); .md renders as a document,
+    .html/.svg as a page, images as images. Files appear live while the agent writes them.
+  - Projects: "New Project" stores a name, working folder, "Allow coding" and instructions.
+  - AGENTS.md (or CLAUDE.md) in the folder root holds your project rules.
+
+SAFETY
+  - Confined to the linked folder (.., outside paths and outside links are refused).
+  - .env, private keys, certificates and .git internals are never read or written. Drives, home
+    and system folders cannot be linked.
+  - Previewed pages run in a sandbox. The feature turns itself off when the server is exposed
+    to the network (HOST=0.0.0.0, see AGENT_ALLOW_NETWORK in .env.example).
+
+EXAMPLE GOALS
+  - "Read this project and write a README with install steps and a feature list."
+  - "Find why the export button does nothing and fix it. Explain what was wrong."
+  - "Create a one-page HTML landing page for my channel and preview it."
+
+TROUBLESHOOTING
+  - Agent stops halfway          -> send "continue" (it always pauses after 40 steps).
+  - Only talks, never edits      -> mode must be Agent; folder and shield must not be read-only;
+                                    use a 7B-14B model (smaller ones often fail at tools).
+  - "Folder refused"             -> pick the project folder itself, not a drive/home/system folder.
+  - Preview blank                -> pages that fetch() local files are blocked; open in a browser.
+  - Commands do not run          -> allow shell commands for the folder first.
+  - Local model slow or crashing -> Qwen 2.5 14B Q4_K_M, context 8192 (4096 if GPU is busy).
+  - Agent not available          -> open http://localhost (it is disabled on network addresses).
+
+================================================================================
+9. WHAT'S NEW IN v1.2.0
+================================================================================
+- Local Engine Folder: in Providers & Local Engine press Browse... (or paste a path) and pick
+  one folder for the engine. The app creates "bin" (llama-server) and "models" (.gguf files)
+  inside it. Reset Default goes back to the project's local-engine folder.
+- Word-by-word typing: Script Automation output and Scene Prompts now type out live, like
+  Claude/ChatGPT, instead of showing a progress bar in the middle of the box.
+- Scene calculation fixed: the transcript is split into exactly the number of scenes you set,
+  written in small batches, checked and retried. Failed scenes are marked with a Regen button.
+  Regen writes the scene for its own part of the story. SCENES box can be cleared and retyped.
+  The Shots Calculator no longer jumps to 500 while typing and warns above 500 shots.
+- YouTube CTR chapters use calculated times from the video length.
+- Gemini keys: the button opens https://aistudio.google.com/api-keys (no Google Cloud needed).
+
+WHAT'S NEW IN v1.1.0
+================================================================================
+- Bigger local models (14B) now load reliably: size-based load timeout, stalled engine is
+  stopped, automatic low-memory retry, single slot (-np 1), Qwen 2.5 14B added to the list.
+- Voice-over / script text no longer repeats the same paragraph: repeat penalties, a token
+  limit, a no-repetition rule in the prompts and an automatic clean-up of repeated text.
+- Agent mode is self-working (work loop, automatic continue, loop guard, 40 steps,
+  larger output budget for local models, auto-apply file edits on by default).
+- Removed: Image Generation Studio Engine setting and the old image-studio references.
+  The Google Flow link in the Thumbnail Director remains.
+- Removed: the "Saved on PC Disk / Saved in Browser" tag in the AI Workspace sidebar.
 
 ================================================================================
 Download and keep this guide handy for your content production workflow!
