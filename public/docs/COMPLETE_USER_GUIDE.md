@@ -43,8 +43,13 @@ Welcome to the user guide for **Script Automation Studio** created by **Muhammad
 7. [Top Navigation, Themes & In-App Documentation](#7-top-navigation-themes--in-app-documentation)
 8. [Local Models on a 16 GB GPU (Qwen 2.5 14B)](#8-local-models-on-a-16-gb-gpu-qwen-25-14b)
 9. [AI Workspace & Self-Working Agent](#9-ai-workspace--self-working-agent)
-10. [What's New in v1.2.0](#10-whats-new-in-v120)
-11. [Earlier: What's New in v1.1.0](#11-whats-new-in-v110)
+10. [Skills Library](#10-skills-library-your-own-expert-instructions)
+11. [History, Key Protection and Quick Setup](#11-history-key-protection-and-quick-setup)
+12. [What's New in v1.5.0](#12-whats-new-in-v150)
+13. [Earlier: What's New in v1.4.0](#13-earlier-whats-new-in-v140)
+14. [Earlier: What's New in v1.3.0](#14-earlier-whats-new-in-v130)
+15. [Earlier: What's New in v1.2.0](#15-earlier-whats-new-in-v120)
+16. [Earlier: What's New in v1.1.0](#16-earlier-whats-new-in-v110)
 
 ---
 
@@ -233,7 +238,95 @@ The **AI Workspace** tab is one place for chat, project folders and the agent. P
 
 ---
 
-## 10. What's New in v1.2.0
+## 10. Skills Library (your own expert instructions)
+
+A **skill** is a folder with a `SKILL.md` file (plus optional templates, scripts or reference files) that teaches the AI how to do one kind of task well, the same idea as skills on the Claude website. The AI is told the **name and description** of every skill that is switched on. When your request matches, it loads the full instructions (and any bundled file it needs) and follows them.
+
+**Where skills live:** the `skills` folder inside your **Local Engine Folder** (default `local-engine/skills`, next to `bin` and `models`).
+
+**Add a skill** (open *Skills & Agents -> Skills Library*):
+1. **Upload .zip / .skill / SKILL.md**, or drop a .zip onto the panel.
+2. **Upload skill folder** (pick the folder that contains `SKILL.md`).
+3. **Import from PC folder...** (system dialog) or paste a folder path.
+4. Or copy a skill folder into the `skills` folder yourself and press **Refresh**.
+
+If a skill with the same name exists you are asked whether to **Replace** it. Each skill has an **On/Off** switch and a delete button. Skill folders you linked on the *Local Folders* tab are included automatically.
+
+**A minimal skill** (`youtube-hooks/SKILL.md`):
+
+```markdown
+---
+name: youtube-hooks
+description: Write strong 15-second YouTube hooks and cold opens. Use when the user asks for a hook, an intro or an opening line for a video.
+---
+
+# YouTube hooks
+1. Start with a bold question or a surprising fact.
+2. Promise one clear payoff in the first sentence.
+3. Keep it under 40 words. See templates/examples.md for samples.
+```
+
+**Rules:** `name` uses lowercase letters, numbers and hyphens (max 64). `description` (max 1024 characters) must say **what the skill does and when to use it**, because the AI decides from it. Keep `SKILL.md` short; put long material in other files and mention them.
+
+**How the AI uses them**
+- **Agent Workbench:** it sees the list and loads a skill with the new `read_skill` tool (you see a tool card), then can read bundled files such as `templates/examples.md`.
+- **Chat:** the best-matching skill's instructions are added to the conversation automatically; the others are only listed. Say "use the youtube-hooks skill" to be sure. Skills that need extra files work best in the Agent Workbench.
+
+**Limits and safety:** up to 400 files, 5 MB per file and 25 MB per upload. Zips with unsafe paths, passwords or damaged files are refused. Skills are text instructions: install only skills you trust, and remember a skill's text is sent to the AI provider you use. Bundled scripts never run by themselves; shell commands in the Agent Workbench still need your approval. A skill can never override your own message or the safety rules.
+
+**Small local models:** keep descriptions short and switch on only the skills you need (a local model sees at most 12 skills and loads one per chat message).
+
+**Problems:** *"No SKILL.md found"* - the upload must contain a `SKILL.md`. *Skill not used* - check it is **On**, make the description say when to use it, or name the skill in your message.
+
+---
+
+## 11. History, Key Protection and Quick Setup
+
+A short guide to three helpers that keep your work safe and easy to find.
+
+### History
+- Every finished **script** and **storyboard** is saved automatically (failed or empty runs are not).
+- Press **History** in the top bar. Use the filters and search box, then **Open** to put the item back into the Studio exactly as it was (your input, settings and result). **Duplicate**, **Rename** and **Delete** work per item; **Clear all** asks for confirmation.
+- Stored in the `history` folder inside your Local Engine Folder: up to 200 items (oldest are removed first), 4 MB each. Plain JSON files on your PC; nothing is uploaded.
+- Edits you make after generating (for example typing in a scene) are not saved automatically: generate again or copy them out.
+
+### API key protection
+- **Desktop app:** keys are encrypted with the operating system keychain.
+- **Browser on Windows:** keys are encrypted with Windows DPAPI, tied to your Windows account.
+- **Other systems:** keys stay in the owner-only `.env` file; the key window tells you.
+- The API key window shows the status. If you saved keys earlier, press **Protect saved keys now**.
+- A protected key cannot be read on another PC or by another Windows user (that is the point). Copying `.env` there will not work: enter the key again. Keep the original key in your password manager.
+- If protecting fails for any reason, saving still works with a plain key and the window says why. `SECURE_KEYS=off` in `.env` switches protection off.
+
+### Quick setup wizard
+Shown once on first start when no AI is configured: pick Gemini (free key), OpenAI/Claude or a local model, open the key page, paste the key and press **Test and save**. Skip it any time; reopen it with **Open the quick setup guide** in *Configure AI Provider*.
+
+---
+
+## 12. What's New in v1.5.0
+
+- **Cleaner code (v1.5.1).** `App.tsx` shrank from about 5,600 to 3,700 lines: the Shots Calculator and eleven setting cards (voice, niche, tone, language, audience, regions, script length, greeting, custom hook, thumbnail director, YouTube strategist) now live in their own files, and the option lists moved to `src/lib/studioData.ts`. Nothing changes on screen.
+- **History.** Every finished script and storyboard is saved automatically. Open the **History** button in the top bar to search, **Open** (it comes back into the Studio exactly as it was), **Duplicate**, **Rename**, **Delete** or **Clear all**. Items live in the `history` folder inside your Local Engine Folder (up to 200 items, 4 MB each) and never leave your PC.
+- **API keys are protected.** In the desktop app keys are encrypted with the operating system keychain; when you run the app in a browser on Windows they are encrypted with Windows DPAPI (tied to your Windows account). The API key window shows the status and a **Protect saved keys now** button for keys you saved earlier. On other systems keys stay in the owner-only `.env` file and the window says so. A protected key cannot be read on another PC or by another Windows user: enter it again there. `SECURE_KEYS=off` switches this off.
+- **Quick setup wizard.** On first start (nothing configured) a short guide helps you pick Gemini, OpenAI/Claude or a local model, opens the right key page, tests the key and shows what to try next. It can be skipped and reopened from *Configure AI Provider*.
+- **Code health.** The scene card moved out of `App.tsx` into its own component, the compiler now flags unused variables and switch fall-through (`noUnusedLocals`, `noFallthroughCasesInSwitch`), and all dialogs use the same Night/Day surface colours.
+
+## 13. Earlier: What's New in v1.4.0
+
+- **Skills Library.** A new **skills** folder (inside your Local Engine Folder) holds Claude-style skills. Open *Skills & Agents -> Skills Library* to upload a `.zip`, a skill folder or a `SKILL.md`, switch skills On/Off and delete them. The AI is told which skills are on and loads the full instructions only when your request matches, in Chat and in the Agent Workbench (new `read_skill` tool). See the Skills guide below.
+- **Local engine memory check.** Pick a model and the app shows an estimate (model + context + buffers) against the free memory of your NVIDIA card, with a clear Fits / Tight / Too big verdict and a one-click **Use context N** suggestion. NVIDIA users also get a tip for the faster CUDA build of llama.cpp.
+- **Long scripts are written part by part.** Targets above about 1,800 words are written in parts of about 900 words (outline first, each part sees the end of the previous one). Parts that come back too short or repeated are retried. The status line shows *Writing part X of N*.
+- **Better storyboards.** One short *visual bible* keeps characters, setting and colours the same in every scene; repeated scenes are detected and rewritten; scenes are matched by number so a skipped scene can no longer shift the others. New **.CSV / .JSON / .SRT** export (timing from the Shots Calculator), a **Retry N failed** button, and **Ctrl+Enter** to generate in the script and transcript boxes.
+- **Optional password for network use.** If you run the app with `HOST=0.0.0.0`, set `APP_ACCESS_PASSWORD` in `.env`; the browser then asks for a login (any user name + that password). Nothing changes on the normal local setup.
+- **Safer releases.** A start-up smoke test runs the real server (with a stand-in for Express) so a crash on launch is caught before you see it, GitHub runs the type check, tests and build on every push, and `scripts/fake-llm.mjs` lets you test the app without a GPU or a real model.
+
+## 14. Earlier: What's New in v1.3.0
+
+- **Security hardening.** The desktop window now checks the *parsed* address before opening or navigating to a link, so an address such as `http://localhost:3000@evil.com` can no longer be treated as the app itself. The Content-Security-Policy is stricter (no `unsafe-eval` in the production build, no external image hosts, `frame-ancestors 'self'`, `object-src 'none'`, `base-uri` and `form-action` locked to the app). Unknown `/api/...` paths now answer with a JSON error instead of the app page. If you start the server on a network address (`HOST=0.0.0.0`) a clear security warning is printed.
+- **Cleaner, more honest code.** Removed unused code: the unused encryption module (API keys are stored in your local `.env`, owner-only, they were never encrypted by it), a dead Gemini retry wrapper, do-nothing rate-limit hooks, unused Image Studio leftovers, unused state and imports. The **Fast Lite Mode** switch (it did nothing) now works: it returns plain spoken voiceover text with no B-roll or visual notes.
+- **Better colours and usability.** Clearer layered surfaces in Night and Day mode, faint borders so cards, inputs and selected states are visible again in Night mode, visible keyboard focus rings, hover effects that follow the app's Night/Day switch (not the Windows setting), native menus and scrollbars that match the theme, and reduced motion for people who turn animations off. Text contrast is checked by an automated test.
+
+## 15. Earlier: What's New in v1.2.0
 
 - **Local Engine Folder.** *Providers & Local Engine* now has one **Local Engine Folder (bin + models)** setting. Press **Browse...** (or paste a path), choose any folder, even on another drive, and the app creates `bin` and `models` inside it. Put `llama-server` in `bin` and your `.gguf` files in `models`. **Reset Default** returns to the project's `local-engine` folder. The *Models Folder* still has its own Browse button if you keep models elsewhere.
 - **Word-by-word typing.** The *Script Automation* output and the *Scene Prompts* storyboard no longer show a progress bar in the middle of the box. Text now appears word by word while it is being written, like Claude or ChatGPT. Scenes appear one after another with a small "Writing scene X of Y" line.
@@ -242,7 +335,7 @@ The **AI Workspace** tab is one place for chat, project folders and the agent. P
 - **Gemini keys come from Google AI Studio.** The Gemini key button now opens <https://aistudio.google.com/api-keys> (no Google Cloud project needed) and error messages point there.
 - Guides, tutorials, the controls reference and the in-app Tutorial window were updated for v1.2.0.
 
-## 11. Earlier: What's New in v1.1.0
+## 16. Earlier: What's New in v1.1.0
 
 - **Bigger local models now load reliably.** The built-in engine used to give up after a fixed 90 seconds, which is too short for a 14B model (about 9 GB), and it left a half-loaded `llama-server` running in the background. The load timeout now scales with the model size (4-15 minutes) and a stalled engine is stopped. If the GPU runs out of memory, the engine retries on its own with a smaller context (4096) and then with fewer layers on the GPU. It also runs a single slot (`-np 1`), which saves VRAM. **Qwen 2.5 14B Instruct (Q4_K_M)** was added to the one-click model list.
 - **No more repeated paragraphs in the voice-over script.** Local models received no repeat penalty and no output limit, so the "match the word count" pass made them loop. Generation now sends repeat penalties and a token limit that fits your word target, the prompts forbid repetition, and a clean-up step removes repeated paragraphs, sentences and empty section headings. If a model cannot reach the word count without repeating, the script is slightly shorter instead of padded.

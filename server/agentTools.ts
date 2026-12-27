@@ -2,6 +2,7 @@
 import { WorkspaceError, type ChangeRequest, type WorkspaceManager } from "./workspace.ts";
 import type { ParsedCall } from "./agentProtocol.ts";
 import { fetchPage, WebFetchError, type FetchedPage } from "./webFetch.ts";
+import { readSkillText, SkillError, type SkillInfo } from "./skillsLibrary.ts";
 
 export const asString = (v: unknown, fallback = "") => (typeof v === "string" ? v : fallback);
 export const asInt = (v: unknown): number | undefined => {
@@ -42,10 +43,21 @@ export async function runReadTool(
   mgr: WorkspaceManager,
   wsId: string,
   call: ParsedCall,
-  fetchPageImpl: (url: string) => Promise<FetchedPage> = fetchPage
+  fetchPageImpl: (url: string) => Promise<FetchedPage> = fetchPage,
+  getSkills?: () => SkillInfo[]
 ): Promise<string> {
   const a = call.args;
   switch (call.tool) {
+    case "read_skill": {
+      const name = asString(a.name);
+      if (!name) throw new WorkspaceError("read_skill needs a skill name, for example {\"name\":\"my-skill\"}.");
+      try {
+        return readSkillText(getSkills ? getSkills() : [], name, asString(a.path) || undefined);
+      } catch (e) {
+        if (e instanceof SkillError) throw new WorkspaceError(e.message, e.status);
+        throw e;
+      }
+    }
     case "fetch_url": {
       const url = asString(a.url);
       if (!url) throw new WorkspaceError("fetch_url needs a url.");

@@ -12,9 +12,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet" />
     <style>
       :root {
-        --accent: #ff073a;
-        --secondary-accent: #2774fc;
-        --bg-page: #0d0e12;
+        --accent: #4F46E5;
+        --secondary-accent: #4F46E5;
+        --bg-page: #11131A;
         --bg-header: rgba(13, 14, 18, 0.92);
         --bg-card: rgba(22, 24, 33, 0.88);
         --bg-subtle: rgba(255, 255, 255, 0.04);
@@ -26,15 +26,7 @@
         --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
       }
 
-      [data-brand="blue"] {
-        --accent: #2774fc;
-        --secondary-accent: #ff073a;
-      }
 
-      [data-brand="red"] {
-        --accent: #ff073a;
-        --secondary-accent: #2774fc;
-      }
 
       [data-theme="day"] {
         --bg-page: #fafafa;
@@ -202,12 +194,12 @@
       }
 
       .ctrl-btn.active-red {
-        background: #ff073a;
+        background: #4F46E5;
         color: #ffffff;
       }
 
       .ctrl-btn.active-blue {
-        background: #2774fc;
+        background: #4F46E5;
         color: #ffffff;
       }
 
@@ -520,8 +512,6 @@
 
         <div class="header-controls font-mono">
           <div class="switcher-group">
-            <button id="btnBrandRed" type="button" onclick="setBrand('red')" class="ctrl-btn active-red">Red</button>
-            <button id="btnBrandBlue" type="button" onclick="setBrand('blue')" class="ctrl-btn">Blue</button>
           </div>
           <button id="btnThemeToggle" type="button" onclick="toggleTheme()" class="theme-toggle">
             <span id="themeIcon">☀️</span>
@@ -561,7 +551,9 @@
           <a href="#matrix" class="toc-link"><span>06.</span> Best Selection Matrix by Platform</a>
           <a href="#local-models" class="toc-link"><span>07.</span> Local Models on a 16 GB GPU</a>
           <a href="#agent" class="toc-link"><span>08.</span> AI Workspace &amp; Self-Working Agent</a>
-          <a href="#whats-new" class="toc-link"><span>09.</span> What&#39;s New in v1.2.0 &amp; v1.1.0</a>
+          <a href="#skills" class="toc-link"><span>09.</span> Skills Library</a>
+          <a href="#history" class="toc-link"><span>10.</span> History, Key Protection &amp; Quick Setup</a>
+          <a href="#whats-new" class="toc-link"><span>11.</span> What&#39;s New in v1.5.0 &amp; earlier</a>
         </div>
       </nav>
 
@@ -864,14 +856,124 @@ Length: 800 words."</div>
         </table>
       </section>
 
-      <section id="whats-new" class="glass-card">
+      <section id="skills" class="glass-card">
         <div class="section-header">
           <span class="section-num font-mono">09</span>
           <div>
-            <h2 class="section-title">What&#39;s New in v1.2.0</h2>
+            <h2 class="section-title">Skills Library</h2>
+            <p class="section-sub font-mono">Your own expert instructions for the AI, like skills on the Claude website</p>
+          </div>
+        </div>
+        <p>A <strong>skill</strong> is a folder with a <code>SKILL.md</code> file (plus optional templates, scripts or reference files) that teaches the AI how to do one kind of task well. The AI is told the <strong>name and description</strong> of every skill that is switched on. When your request matches, it loads the full instructions and follows them.</p>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Where skills live</h3>
+        <p>The <code>skills</code> folder inside your <strong>Local Engine Folder</strong> (default <code>local-engine/skills</code>, next to <code>bin</code> and <code>models</code>).</p>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Add a skill (Skills &amp; Agents &rarr; Skills Library)</h3>
+        <ol>
+          <li><strong>Upload .zip / .skill / SKILL.md</strong> (or drop a .zip onto the panel).</li>
+          <li><strong>Upload skill folder</strong> &mdash; pick the folder that contains <code>SKILL.md</code>.</li>
+          <li><strong>Import from PC folder&hellip;</strong> (system dialog) or paste a folder path.</li>
+          <li>Or copy a skill folder into the skills folder yourself and press <strong>Refresh</strong>.</li>
+        </ol>
+        <p>If a skill with the same name exists you are asked to <strong>Replace</strong> it. Each skill has an <strong>On/Off</strong> switch and a delete button. Skill folders you linked on the <em>Local Folders</em> tab are included too.</p>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">A minimal skill</h3>
+        <pre class="font-mono" style="white-space:pre-wrap; overflow-x:auto;"><code>---
+name: youtube-hooks
+description: Write strong 15-second YouTube hooks and cold opens. Use when the user asks for a hook, an intro or an opening line for a video.
+---
+
+# YouTube hooks
+1. Start with a bold question or a surprising fact.
+2. Promise one clear payoff in the first sentence.
+3. Keep it under 40 words. See templates/examples.md for samples.
+</code></pre>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Rules</h3>
+        <ul>
+          <li><code>name</code>: lowercase letters, numbers and hyphens, max 64 characters.</li>
+          <li><code>description</code>: max 1024 characters. Say <strong>what the skill does and when to use it</strong>; the AI decides from this text.</li>
+          <li>Keep <code>SKILL.md</code> short; put long material in other files and mention them.</li>
+        </ul>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">How the AI uses skills</h3>
+        <ul>
+          <li><strong>Agent Workbench:</strong> it sees the list and loads a skill with the <code>read_skill</code> tool (a tool card appears), then can read bundled files such as <code>templates/examples.md</code>.</li>
+          <li><strong>Chat:</strong> the best-matching skill&#39;s instructions are added automatically; the others are only listed. Say &ldquo;use the youtube-hooks skill&rdquo; to be sure. Skills that need extra files work best in the Agent Workbench.</li>
+        </ul>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Limits and safety</h3>
+        <ul>
+          <li>Up to 400 files, 5 MB per file and 25 MB per upload. Unsafe paths, passwords and damaged zips are refused.</li>
+          <li>Skills are text instructions: install only skills you trust. A skill&#39;s text is sent to your AI provider when it is used. Bundled scripts never run by themselves; shell commands in the Agent Workbench still need your approval. A skill can never override your own message or the safety rules.</li>
+          <li><strong>Small local models:</strong> keep descriptions short; a local model sees at most 12 skills and loads one per chat message.</li>
+        </ul>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Problems</h3>
+        <table class="font-mono">
+          <thead><tr><th>Problem</th><th>What to do</th></tr></thead>
+          <tbody>
+            <tr><td>&ldquo;No SKILL.md found&rdquo;</td><td>The upload must contain a <code>SKILL.md</code> file.</td></tr>
+            <tr><td>Skill is not used</td><td>Check it is <strong>On</strong>, make the description say when to use it, or name the skill in your message.</td></tr>
+            <tr><td>Skill not listed after copying it</td><td>Press <strong>Refresh</strong>. The folder needs <code>SKILL.md</code> with <code>name:</code> and <code>description:</code> lines.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section id="history" class="glass-card">
+        <div class="section-header">
+          <span class="section-num font-mono">10</span>
+          <div>
+            <h2 class="section-title">History, Key Protection &amp; Quick Setup</h2>
+            <p class="section-sub font-mono">Never lose a script, keep your API keys safe, get started fast</p>
+          </div>
+        </div>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">History</h3>
+        <ul>
+          <li>Every finished <strong>script</strong> and <strong>storyboard</strong> is saved automatically (failed or empty runs are not).</li>
+          <li>Press <strong>History</strong> in the top bar. Filter, search, then <strong>Open</strong> to put the item back into the Studio exactly as it was. <strong>Duplicate</strong>, <strong>Rename</strong> and <strong>Delete</strong> work per item; <strong>Clear all</strong> asks first.</li>
+          <li>Stored in the <code>history</code> folder inside your Local Engine Folder: up to 200 items (oldest removed first), 4 MB each. Plain files on your PC; nothing is uploaded.</li>
+          <li>Edits you make after generating are not saved automatically.</li>
+        </ul>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">API key protection</h3>
+        <ul>
+          <li><strong>Desktop app:</strong> keys are encrypted with the operating system keychain.</li>
+          <li><strong>Browser on Windows:</strong> keys are encrypted with Windows DPAPI, tied to your Windows account.</li>
+          <li><strong>Other systems:</strong> keys stay in the owner-only <code>.env</code> file; the key window tells you.</li>
+          <li>The API key window shows the status. For keys saved earlier press <strong>Protect saved keys now</strong>.</li>
+          <li>A protected key cannot be read on another PC or by another Windows user. Enter it again there and keep the original key in your password manager.</li>
+          <li>If protecting fails, saving still works with a plain key and the window says why. <code>SECURE_KEYS=off</code> in <code>.env</code> switches protection off.</li>
+        </ul>
+        <h3 class="font-mono" style="font-size:12px; font-weight:800; text-transform:uppercase; letter-spacing:0.08em; color:var(--text-muted); margin:22px 0 8px;">Quick setup wizard</h3>
+        <p>Shown once on first start when no AI is configured: pick Gemini (free key), OpenAI/Claude or a local model, open the key page, paste the key and press <strong>Test and save</strong>. Skip it any time; reopen it with <strong>Open the quick setup guide</strong> in <em>Configure AI Provider</em>.</p>
+      </section>
+
+      <section id="whats-new" class="glass-card">
+        <div class="section-header">
+          <span class="section-num font-mono">11</span>
+          <div>
+            <h2 class="section-title">What&#39;s New in v1.5.0</h2>
             <p class="section-sub font-mono">Changes in this version</p>
           </div>
         </div>
+        <h3>v1.3.0</h3>
+        <ul>
+          <li><strong>Cleaner code (v1.5.1).</strong> <code>App.tsx</code> shrank from about 5,600 to 3,700 lines: the Shots Calculator and eleven setting cards (voice, niche, tone, language, audience, regions, script length, greeting, custom hook, thumbnail director, YouTube strategist) now live in their own files, and the option lists moved to <code>src/lib/studioData.ts</code>. Nothing changes on screen.</li>
+          <li><strong>History.</strong> Every finished script and storyboard is saved automatically. Open the <strong>History</strong> button in the top bar to search, <strong>Open</strong> (it comes back into the Studio exactly as it was), <strong>Duplicate</strong>, <strong>Rename</strong>, <strong>Delete</strong> or <strong>Clear all</strong>. Items live in the <code>history</code> folder inside your Local Engine Folder (up to 200 items, 4 MB each) and never leave your PC.</li>
+          <li><strong>API keys are protected.</strong> In the desktop app keys are encrypted with the operating system keychain; when you run the app in a browser on Windows they are encrypted with Windows DPAPI (tied to your Windows account). The API key window shows the status and a <strong>Protect saved keys now</strong> button for keys you saved earlier. On other systems keys stay in the owner-only <code>.env</code> file and the window says so. A protected key cannot be read on another PC or by another Windows user: enter it again there. <code>SECURE_KEYS=off</code> switches this off.</li>
+          <li><strong>Quick setup wizard.</strong> On first start (nothing configured) a short guide helps you pick Gemini, OpenAI/Claude or a local model, opens the right key page, tests the key and shows what to try next. It can be skipped and reopened from <em>Configure AI Provider</em>.</li>
+          <li><strong>Code health.</strong> The scene card moved out of <code>App.tsx</code> into its own component, the compiler now flags unused variables and switch fall-through (<code>noUnusedLocals</code>, <code>noFallthroughCasesInSwitch</code>), and all dialogs use the same Night/Day surface colours.</li>
+        </ul>
+        <h3>v1.4.0</h3>
+        <ul>
+          <li><strong>Skills Library.</strong> A new <strong>skills</strong> folder (inside your Local Engine Folder) holds Claude-style skills. Open <em>Skills &amp; Agents -&gt; Skills Library</em> to upload a <code>.zip</code>, a skill folder or a <code>SKILL.md</code>, switch skills On/Off and delete them. The AI is told which skills are on and loads the full instructions only when your request matches, in Chat and in the Agent Workbench (new <code>read_skill</code> tool). See the Skills guide below.</li>
+          <li><strong>Local engine memory check.</strong> Pick a model and the app shows an estimate (model + context + buffers) against the free memory of your NVIDIA card, with a clear Fits / Tight / Too big verdict and a one-click <strong>Use context N</strong> suggestion. NVIDIA users also get a tip for the faster CUDA build of llama.cpp.</li>
+          <li><strong>Long scripts are written part by part.</strong> Targets above about 1,800 words are written in parts of about 900 words (outline first, each part sees the end of the previous one). Parts that come back too short or repeated are retried. The status line shows <em>Writing part X of N</em>.</li>
+          <li><strong>Better storyboards.</strong> One short <em>visual bible</em> keeps characters, setting and colours the same in every scene; repeated scenes are detected and rewritten; scenes are matched by number so a skipped scene can no longer shift the others. New <strong>.CSV / .JSON / .SRT</strong> export (timing from the Shots Calculator), a <strong>Retry N failed</strong> button, and <strong>Ctrl+Enter</strong> to generate in the script and transcript boxes.</li>
+          <li><strong>Optional password for network use.</strong> If you run the app with <code>HOST=0.0.0.0</code>, set <code>APP_ACCESS_PASSWORD</code> in <code>.env</code>; the browser then asks for a login (any user name + that password). Nothing changes on the normal local setup.</li>
+          <li><strong>Safer releases.</strong> A start-up smoke test runs the real server (with a stand-in for Express) so a crash on launch is caught before you see it, GitHub runs the type check, tests and build on every push, and <code>scripts/fake-llm.mjs</code> lets you test the app without a GPU or a real model.</li>
+        </ul>
+        <h3>v1.3.0</h3>
+        <ul>
+          <li><strong>Security hardening.</strong> The desktop window now checks the *parsed* address before opening or navigating to a link, so an address such as <code>http://localhost:3000@evil.com</code> can no longer be treated as the app itself. The Content-Security-Policy is stricter (no <code>unsafe-eval</code> in the production build, no external image hosts, <code>frame-ancestors 'self'</code>, <code>object-src 'none'</code>, <code>base-uri</code> and <code>form-action</code> locked to the app). Unknown <code>/api/...</code> paths now answer with a JSON error instead of the app page. If you start the server on a network address (<code>HOST=0.0.0.0</code>) a clear security warning is printed.</li>
+          <li><strong>Cleaner, more honest code.</strong> Removed unused code: the unused encryption module (API keys are stored in your local <code>.env</code>, owner-only, they were never encrypted by it), a dead Gemini retry wrapper, do-nothing rate-limit hooks, unused Image Studio leftovers, unused state and imports. The <strong>Fast Lite Mode</strong> switch (it did nothing) now works: it returns plain spoken voiceover text with no B-roll or visual notes.</li>
+          <li><strong>Better colours and usability.</strong> Clearer layered surfaces in Night and Day mode, faint borders so cards, inputs and selected states are visible again in Night mode, visible keyboard focus rings, hover effects that follow the app's Night/Day switch (not the Windows setting), native menus and scrollbars that match the theme, and reduced motion for people who turn animations off. Text contrast is checked by an automated test.</li>
+        </ul>
+        <h3>v1.2.0</h3>
         <ul>
           <li><strong>Local Engine Folder:</strong> press Browse&hellip; (or paste a path) and pick one folder; the app creates <code>bin</code> and <code>models</code> inside it. Reset Default returns to <code>local-engine</code>.</li>
           <li><strong>Word-by-word typing</strong> in Script Automation and Scene Prompts (like Claude / ChatGPT) instead of a centre progress bar.</li>
@@ -903,7 +1005,8 @@ Length: 800 words."</div>
         });
       }
 
-      function setBrand(brand) {
+      function setBrand(brand) { return; // one colour theme now
+
         var normalized = brand === 'blue' ? 'blue' : 'red';
         document.body.setAttribute('data-brand', normalized);
         var btnRed = document.getElementById('btnBrandRed');

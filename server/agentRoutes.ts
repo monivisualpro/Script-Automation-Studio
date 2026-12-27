@@ -17,12 +17,12 @@ import {
   type ParsedCall,
   type ToolName,
 } from "./agentProtocol.ts";
-import { asBool, asInt, asString, runReadTool, toChangeRequest } from "./agentTools.ts";
+import { asBool, asString, runReadTool, toChangeRequest } from "./agentTools.ts";
 import { fetchPage, WebFetchError, type FetchedPage } from "./webFetch.ts";
+import { buildSkillsPromptForAgent, type SkillInfo } from "./skillsLibrary.ts";
 
 export interface AgentRouteDeps {
   verifyUserAuth: express.RequestHandler;
-  aiBurstLimiter: express.RequestHandler;
   /** Validates the request body + resolves provider config (same as the chat routes). */
   prepareChatWorkspacePayload: (req: any) => Promise<{ providerConfig: any; messages: any[]; model: string; temperature: number }>;
   executeMultiProviderChatStream: (options: any, callbacks: { onDelta: (t: string) => void }) => Promise<any>;
@@ -34,6 +34,16 @@ export interface AgentRouteDeps {
   dataDir?: string;
   appRoot?: string | null;
   fetchPageImpl?: (url: string) => Promise<FetchedPage>;
+  /** Installed skills (Skills library + linked folders). The AI sees their names and loads them with read_skill. */
+  getSkills?: () => SkillInfo[];
+}
+
+function safeSkills(deps: AgentRouteDeps): SkillInfo[] {
+  try {
+    return deps.getSkills ? deps.getSkills() : [];
+  } catch {
+    return []; // a broken skills folder must never break the agent
+  }
 }
 
 /** Finds this app's own folder (source checkout or packaged app) so the AI can read the software's code. */
@@ -272,7 +282,7 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
 
   // ---- agent step (streams the model's reply, then returns the parsed tool calls) ------------------------------------
 
-  app.post("/api/agent/step", deps.aiBurstLimiter, deps.verifyUserAuth, async (req: any, res) => {
+  app.post("/api/agent/step", deps.verifyUserAuth, async (req: any, res) => {
     const abortController = new AbortController();
     // res (not req) "close": the request emits "close" as soon as its body is read.
     res.on("close", () => {
@@ -292,6 +302,7 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
         projectMap: ws ? mgr.projectMap(ws.id, compact ? 1500 : 6000) : undefined,
         userInstruction: asString(req.body?.systemInstruction),
         compact,
+        skillsPrompt: deps.getSkills ? buildSkillsPromptForAgent(safeSkills(deps), { compact }) : "",
       });
       // local models: a bit more history than before (a 14B model at 8k context easily holds ~16k characters of conversation)
       const history = trimConversation(messages, compact ? 14_000 : 120_000);
@@ -393,7 +404,7 @@ export function registerAgentRoutes(app: express.Express, deps: AgentRouteDeps):
         const requested = asString(req.body?.workspaceId);
         const wsId = useApp ? "app" : requested || "app";
         try {
-          return answer(true, await runReadTool(mgr, wsId, call, deps.fetchPageImpl));
+          return answer(true, await runReadTool(mgr, wsId, call, deps.fetchPageImpl, deps.getSkills));
         } catch (e) {
           if (e instanceof WorkspaceError) return answer(false, e.message);
           throw e;

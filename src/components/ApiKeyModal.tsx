@@ -28,6 +28,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { useEscapeToClose } from "../lib/a11y";
+import { KeyProtectionNotice } from "./KeyProtectionNotice";
+import { estimateModelMemory, memoryVerdict, suggestContext, formatGb, type GpuInfo } from "../lib/memoryEstimate";
 
 interface ApiKeyModalProps {
   isOpen: boolean;
@@ -40,6 +42,7 @@ interface DetectedModelFile {
   relativePath: string;
   sizeBytes: number;
   sizeFormatted: string;
+  mmprojPath?: string;
 }
 
 interface QwenCatalogItem {
@@ -70,6 +73,8 @@ interface EngineStartupProgress {
 interface LocalEngineStatus {
   rootDir: string;
   customEngineDir?: string | null;
+  skillsDir?: string;
+  gpu?: GpuInfo | null;
   binDir: string;
   modelsDir: string;
   defaultModelsDir: string;
@@ -105,15 +110,15 @@ interface LocalEngineStatus {
 export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => {
   const {
     currentTheme,
-    currentBrand,
     envKeyStatus,
     refreshSystemMode,
     activeProviderConfig,
     updateProviderConfig,
     removeApiKey,
+    setIsSetupWizardOpen,
   } = useAuth();
 
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const theme = getThemeConfig(currentTheme);
 
   const [selectedProvider, setSelectedProvider] = useState<"gemini" | "openai" | "claude" | "local">(
     activeProviderConfig.provider || "gemini"
@@ -568,8 +573,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   };
 
   const isLight = theme.isLight;
-  const subtleBg = isLight ? "#F7F7F7" : "#111111";
-  const borderCol = isLight ? "#E5E5E5" : "#2A2A2A";
+  const subtleBg = isLight ? "#F0F1F5" : "#11131A";
+  const borderCol = isLight ? "#E2E5EB" : "#2A2F3A";
   const mutedText = isLight ? "#333333" : "#CCCCCC";
 
   return (
@@ -582,7 +587,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
         className={`w-full ${
           selectedProvider === "local" ? "max-w-2xl" : "max-w-xl"
         } rounded-3xl p-6 sm:p-8 relative my-auto border transition-all duration-300 ${
-          isLight ? "border-[#E5E5E5] bg-[#FFFFFF] text-[#000000]" : "border-[#2A2A2A] bg-[#1A1A1A] text-white"
+          isLight ? "border-[#E2E5EB] bg-[#FFFFFF] text-[#111827]" : "border-[#2A2F3A] bg-[#181B23] text-white"
         }`}
       >
         {/* Close / Cross (X) Button */}
@@ -593,8 +598,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             aria-label="Close"
             className={`absolute top-5 right-5 p-2.5 rounded-xl border transition-all cursor-pointer z-10 ${
               isLight
-                ? "bg-[#F7F7F7] border-[#E5E5E5] text-[#000000]"
-                : "bg-[#111111] border-[#2A2A2A] text-white"
+                ? "bg-[#F0F1F5] border-[#E2E5EB] text-[#111827]"
+                : "bg-[#11131A] border-[#2A2F3A] text-white"
             }`}
             title="Cancel / Close"
           >
@@ -606,7 +611,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
         <div className="flex items-start gap-4 mb-6 relative z-10 pr-10">
           <div
             className={`p-3.5 rounded-2xl border shrink-0 flex items-center justify-center ${
-              isLight ? "border-[#E5E5E5] bg-[#F7F7F7]" : "border-[#2A2A2A] bg-[#111111]"
+              isLight ? "border-[#E2E5EB] bg-[#F0F1F5]" : "border-[#2A2F3A] bg-[#11131A]"
             }`}
             style={{ color: theme.accentColor }}
           >
@@ -616,7 +621,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             <div className="flex flex-wrap items-center gap-2">
               <h3
                 className={`text-xl font-extrabold font-display tracking-tight ${
-                  isLight ? "text-[#000000]" : "text-white"
+                  isLight ? "text-[#111827]" : "text-white"
                 }`}
               >
                 Configure AI Provider & Keys
@@ -729,6 +734,30 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
             </button>
           </div>
         </div>
+
+        <div className="flex justify-end mb-2">
+          <button
+            type="button"
+            onClick={() => {
+              setIsSetupWizardOpen(true);
+              if (onClose) onClose();
+            }}
+            className="text-[11px] underline cursor-pointer"
+            style={{ color: mutedText }}
+          >
+            Open the quick setup guide
+          </button>
+        </div>
+        {selectedProvider !== "local" && (
+          <KeyProtectionNotice
+            textColor={theme.textColorCode}
+            mutedColor={mutedText}
+            borderColor={borderCol}
+            background={subtleBg}
+            accent={theme.secondaryAccentColor}
+            refreshKey={success ? "saved" : "idle"}
+          />
+        )}
 
         {/* Provider Guide Banner (only for cloud keys; Local Engine has dedicated setup panel below) */}
         {selectedProvider !== "local" && (
@@ -1026,8 +1055,8 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                         </span>
                       </div>
                       <p className="text-[11px] leading-relaxed" style={{ color: mutedText }}>
-                        Choose one folder for the whole engine. The app creates <code className="font-mono font-bold">bin</code> (put llama-server and its DLLs here)
-                        and <code className="font-mono font-bold">models</code> (put your .gguf files here) inside it. Use a fast SSD with plenty of free space.
+                        Choose one folder for the whole engine. The app creates <code className="font-mono font-bold">bin</code> (put llama-server and its DLLs here),
+                        <code className="font-mono font-bold">models</code> (put your .gguf files here) and <code className="font-mono font-bold">skills</code> (your AI skills, see Skills &amp; Agents) inside it. Use a fast SSD with plenty of free space.
                       </p>
                       <div className="flex flex-wrap gap-2">
                         <input
@@ -1036,7 +1065,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                           value={engineDirInput}
                           onChange={(e) => setEngineDirInput(e.target.value)}
                           className="flex-1 min-w-[200px] border rounded-xl py-1.5 px-3 font-mono text-[11px] focus:outline-none"
-                          style={{ backgroundColor: isLight ? "#FFFFFF" : "#181818", borderColor: borderCol, color: theme.textColorCode }}
+                          style={{ backgroundColor: isLight ? "#FFFFFF" : "#11131A", borderColor: borderCol, color: theme.textColorCode }}
                         />
                         <button
                           type="button"
@@ -1205,7 +1234,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                             onChange={(e) => setCustomModelsDirInput(e.target.value)}
                             className="flex-1 min-w-[200px] border rounded-xl py-1.5 px-3 font-mono text-[11px] focus:outline-none"
                             style={{
-                              backgroundColor: isLight ? "#FFFFFF" : "#181818",
+                              backgroundColor: isLight ? "#FFFFFF" : "#11131A",
                               borderColor: borderCol,
                               color: theme.textColorCode,
                             }}
@@ -1257,14 +1286,14 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                             onChange={(e) => setSelectedGguf(e.target.value)}
                             className="w-full border rounded-xl py-2 px-3 text-xs font-mono font-bold focus:outline-none"
                             style={{
-                              backgroundColor: isLight ? "#FFFFFF" : "#1A1A1A",
+                              backgroundColor: isLight ? "#FFFFFF" : "#181B23",
                               borderColor: borderCol,
                               color: theme.textColorCode,
                             }}
                           >
                             {engineStatus.models.map((m) => (
                               <option key={m.relativePath} value={m.relativePath}>
-                                {m.relativePath} ({m.sizeFormatted})
+                                {m.relativePath} ({m.sizeFormatted}{m.mmprojPath ? ", vision" : ""})
                               </option>
                             ))}
                           </select>
@@ -1324,7 +1353,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                                 key={qwen.id}
                                 className="p-2.5 rounded-xl border flex flex-col justify-between gap-2"
                                 style={{
-                                  backgroundColor: isLight ? "#FFFFFF" : "#181818",
+                                  backgroundColor: isLight ? "#FFFFFF" : "#11131A",
                                   borderColor: borderCol,
                                 }}
                               >
@@ -1365,7 +1394,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                           onChange={(e) => setCustomGgufUrl(e.target.value)}
                           className="flex-1 border rounded-xl py-2 px-3 font-mono text-[11px] focus:outline-none"
                           style={{
-                            backgroundColor: isLight ? "#FFFFFF" : "#181818",
+                            backgroundColor: isLight ? "#FFFFFF" : "#11131A",
                             borderColor: borderCol,
                             color: theme.textColorCode,
                           }}
@@ -1454,7 +1483,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                           onChange={(e) => setContextSize(Number(e.target.value))}
                           className="border rounded-xl py-2 px-2.5 font-mono text-[11px] font-bold"
                           style={{
-                            backgroundColor: isLight ? "#FFFFFF" : "#181818",
+                            backgroundColor: isLight ? "#FFFFFF" : "#11131A",
                             borderColor: borderCol,
                             color: theme.textColorCode,
                           }}
@@ -1466,6 +1495,66 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                         </select>
                       </div>
 
+                      {/* Will it fit? Estimate against the graphics card's free memory */}
+                      {(() => {
+                        const model = engineStatus?.models.find((m) => m.relativePath === selectedGguf);
+                        if (!model) return null;
+                        const gpu = engineStatus?.gpu ?? null;
+                        const est = estimateModelMemory(model.sizeBytes, contextSize, model.fileName);
+                        const verdict = computeMode === "cpu" ? "unknown" : memoryVerdict(est, gpu);
+                        const suggestion = computeMode === "cpu" ? null : suggestContext(model.sizeBytes, gpu, model.fileName);
+                        const color = verdict === "fits" ? "#22C55E" : verdict === "tight" ? "#F59E0B" : verdict === "too-big" ? "#EF4444" : mutedText;
+                        const label =
+                          computeMode === "cpu"
+                            ? "CPU mode uses normal RAM instead"
+                            : verdict === "fits"
+                            ? "Fits in graphics memory"
+                            : verdict === "tight"
+                            ? "Tight: close other GPU programs or lower the context"
+                            : verdict === "too-big"
+                            ? "Too big for free graphics memory: part will run on the CPU (slow) or loading may fail"
+                            : "Graphics card not detected (needs an NVIDIA driver)";
+                        return (
+                          <div className="p-2.5 rounded-xl border text-[11px] space-y-1" style={{ borderColor: borderCol, backgroundColor: subtleBg }} role="status">
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                              <span className="font-bold" style={{ color }}>
+                                {label}
+                              </span>
+                              <span className="font-mono" style={{ color: mutedText }}>
+                                Estimate ~{formatGb(est.totalMb)}
+                                {computeMode !== "cpu" && gpu ? ` of ${formatGb(gpu.totalMb)} (${formatGb(gpu.freeMb)} free)` : ""}
+                                {" "}(model {formatGb(est.weightsMb)} + context {formatGb(est.kvMb)} + buffers {formatGb(est.overheadMb)})
+                              </span>
+                            </div>
+                            {gpu && (
+                              <div className="font-mono" style={{ color: mutedText }}>
+                                {gpu.name}
+                              </div>
+                            )}
+                            {(verdict === "tight" || verdict === "too-big") && suggestion && suggestion !== contextSize && (
+                              <button
+                                type="button"
+                                onClick={() => setContextSize(suggestion)}
+                                className="px-2.5 py-1 rounded-lg border font-bold cursor-pointer"
+                                style={{ borderColor: theme.accentColor, color: theme.textColorCode }}
+                              >
+                                Use context {suggestion}
+                              </button>
+                            )}
+                            {verdict === "too-big" && !suggestion && (
+                              <div style={{ color: mutedText }}>Choose a smaller model (for example a 7B Q4_K_M) or a smaller quantization.</div>
+                            )}
+                            {gpu && /nvidia/i.test(gpu.name) && (
+                              <div style={{ color: mutedText }}>
+                                Tip: NVIDIA cards are usually faster with the CUDA build of llama.cpp. On the llama.cpp releases page download the
+                                {" "}<code className="font-mono">win-cuda</code> zip and the matching <code className="font-mono">cudart</code> zip and extract
+                                both into the <code className="font-mono">bin</code> folder.
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })()}
+
                       {/* Real-time Model Loading Progress & Diagnostics */}
                       {(engineBusy ||
                         engineStatus?.processState === "starting" ||
@@ -1474,7 +1563,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                         <div
                           className="p-3 rounded-xl border space-y-2"
                           style={{
-                            backgroundColor: isLight ? "#FFFFFF" : "#141414",
+                            backgroundColor: isLight ? "#FFFFFF" : "#0F1117",
                             borderColor:
                               engineStatus?.processState === "error"
                                 ? theme.accentColor

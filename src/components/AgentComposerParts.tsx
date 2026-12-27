@@ -138,7 +138,7 @@ export const PlusMenu: React.FC<PlusMenuProps> = ({ colors, disabled, onAttach, 
             <Paperclip className="h-4 w-4 mt-0.5 shrink-0" style={{ color: colors.accent }} />
             <span>
               <b className="block text-xs">Attach a file or image</b>
-              <span style={{ color: colors.muted }}>Text, Markdown, PDF or a picture</span>
+              <span style={{ color: colors.muted }}>Text, Markdown, PDF, Word or a picture</span>
             </span>
           </button>
           <button type="button" role="menuitem" onClick={run(onAddFolder)} className={item}>

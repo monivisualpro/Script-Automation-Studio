@@ -81,12 +81,12 @@ interface AuthContextType {
   setIsSettingsModalOpen: (open: boolean) => void;
   isAdminModalOpen: boolean;
   setIsAdminModalOpen: (open: boolean) => void;
-  isImageStudioOpen: boolean;
-  setIsImageStudioOpen: (open: boolean) => void;
   isTutorialModalOpen: boolean;
   setIsTutorialModalOpen: (open: boolean) => void;
-  initialImagePrompt: string;
-  openImageStudioWithPrompt: (prompt?: string) => void;
+  isHistoryModalOpen: boolean;
+  setIsHistoryModalOpen: (open: boolean) => void;
+  isSetupWizardOpen: boolean;
+  setIsSetupWizardOpen: (open: boolean) => void;
   modelSettings: FeatureModelConfig;
   updateModelSettings: (newSettings: Partial<FeatureModelConfig>) => Promise<void>;
   availableModels: AvailableModelOption[];
@@ -94,8 +94,6 @@ interface AuthContextType {
   fetchAvailableModels: () => Promise<void>;
   currentTheme: string;
   setCurrentTheme: (theme: string) => void;
-  currentBrand: string;
-  setCurrentBrand: (brand: string) => void;
   activeWorkspace: "studio" | "chat";
   setActiveWorkspace: (workspace: "studio" | "chat") => void;
 }
@@ -123,12 +121,12 @@ const AuthContext = createContext<AuthContextType>({
   setIsSettingsModalOpen: () => {},
   isAdminModalOpen: false,
   setIsAdminModalOpen: () => {},
-  isImageStudioOpen: false,
-  setIsImageStudioOpen: () => {},
   isTutorialModalOpen: false,
   setIsTutorialModalOpen: () => {},
-  initialImagePrompt: "",
-  openImageStudioWithPrompt: () => {},
+  isHistoryModalOpen: false,
+  setIsHistoryModalOpen: () => {},
+  isSetupWizardOpen: false,
+  setIsSetupWizardOpen: () => {},
   modelSettings: DEFAULT_FEATURE_MODELS,
   updateModelSettings: async () => {},
   availableModels: [],
@@ -136,8 +134,6 @@ const AuthContext = createContext<AuthContextType>({
   fetchAvailableModels: async () => {},
   currentTheme: "Night",
   setCurrentTheme: () => {},
-  currentBrand: "orange",
-  setCurrentBrand: () => {},
   activeWorkspace: "studio",
   setActiveWorkspace: () => {},
 });
@@ -146,6 +142,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const [isApiKeyModalOpen, setIsApiKeyModalOpen] = useState<boolean>(false);
   const [isSettingsModalOpen, setIsSettingsModalOpen] = useState<boolean>(false);
   const [isTutorialModalOpen, setIsTutorialModalOpen] = useState<boolean>(false);
+  const [isHistoryModalOpen, setIsHistoryModalOpen] = useState<boolean>(false);
+  const [isSetupWizardOpen, setIsSetupWizardOpen] = useState<boolean>(false);
   const [systemModeChecked, setSystemModeChecked] = useState<boolean>(false);
   const [envKeyStatus, setEnvKeyStatus] = useState<EnvKeyStatus | null>(null);
   const [activeWorkspace, setActiveWorkspace] = useState<"studio" | "chat">("studio");
@@ -208,14 +206,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
     return "Night";
   });
-  const [currentBrand, setCurrentBrandState] = useState<string>(() => {
-    try {
-      const saved = localStorage.getItem("script_automation_app_brand");
-      if (saved) return saved;
-    } catch {}
-    return "orange";
-  });
-
   useEffect(() => {
     let faviconLink = document.querySelector("link[rel*='icon']") as HTMLLinkElement | null;
     if (!faviconLink) {
@@ -235,17 +225,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [currentTheme]);
 
-  useEffect(() => {
-    document.documentElement.setAttribute("data-brand", currentBrand);
-    if (currentBrand === "blue") {
-      document.documentElement.style.setProperty("--color-primary", "#2774FC");
-      document.documentElement.style.setProperty("--color-secondary", "#FF073A");
-    } else {
-      document.documentElement.style.setProperty("--color-primary", "#FF073A");
-      document.documentElement.style.setProperty("--color-secondary", "#2774FC");
-    }
-  }, [currentBrand]);
-
   const setCurrentTheme = (theme: string) => {
     setCurrentThemeState(theme);
     try {
@@ -253,12 +232,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } catch {}
   };
 
-  const setCurrentBrand = (brand: string) => {
-    setCurrentBrandState(brand);
-    try {
-      localStorage.setItem("script_automation_app_brand", brand);
-    } catch {}
-  };
 
   const [modelSettings, setModelSettings] = useState<FeatureModelConfig>(() => {
     try {
@@ -385,12 +358,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setIsSettingsModalOpen,
         isAdminModalOpen: false,
         setIsAdminModalOpen: () => {},
-        isImageStudioOpen: false,
-        setIsImageStudioOpen: () => {},
         isTutorialModalOpen,
         setIsTutorialModalOpen,
-        initialImagePrompt: "",
-        openImageStudioWithPrompt: () => {},
+        isHistoryModalOpen,
+        setIsHistoryModalOpen,
+        isSetupWizardOpen,
+        setIsSetupWizardOpen,
         modelSettings,
         updateModelSettings,
         availableModels,
@@ -398,8 +371,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         fetchAvailableModels,
         currentTheme,
         setCurrentTheme,
-        currentBrand,
-        setCurrentBrand,
         activeWorkspace,
         setActiveWorkspace,
       }}

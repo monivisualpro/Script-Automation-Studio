@@ -1,4 +1,4 @@
-import React, { Component } from "react";
+import React from "react";
 import type { CSSProperties, ErrorInfo, ReactNode } from "react";
 
 interface Props {
@@ -54,8 +54,8 @@ export class ErrorBoundary extends React.Component<Props, State> {
           alignItems: "center",
           justifyContent: "center",
           padding: 24,
-          background: "#141414",
-          color: "#f5f5f5",
+          background: "#0F1117",
+          color: "#F0F1F5",
           fontFamily: "Inter, system-ui, sans-serif",
         }}
       >
@@ -79,7 +79,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
             {this.state.error.message}
           </pre>
           <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
-            <button onClick={() => window.location.reload()} style={btn("#FF073A")}>
+            <button onClick={() => window.location.reload()} style={btn("#4F46E5")}>
               Reload
             </button>
             <button onClick={this.resetSavedUiState} style={btn("#444")}>

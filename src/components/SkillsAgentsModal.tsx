@@ -26,6 +26,7 @@ import {
   Search,
 } from "lucide-react";
 import { useEscapeToClose } from "../lib/a11y";
+import { SkillsLibraryPanel } from "./SkillsLibraryPanel";
 
 interface SkillsAgentsModalProps {
   isOpen: boolean;
@@ -64,11 +65,11 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
   onUnlinkFolder,
   onRescanFolders,
 }) => {
-  const { currentTheme, currentBrand } = useAuth();
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const { currentTheme } = useAuth();
+  const theme = getThemeConfig(currentTheme);
   const isLight = theme.isLight;
 
-  const [tab, setTab] = useState<"installed" | "folders" | "catalog" | "custom">("installed");
+  const [tab, setTab] = useState<"installed" | "library" | "folders" | "catalog" | "custom">("installed");
   const [searchQuery, setSearchQuery] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
@@ -85,10 +86,10 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
 
   if (!isOpen) return null;
 
-  const bgSurface = isLight ? "#FFFFFF" : "#1F1F1F";
-  const subtleSurface = isLight ? "#F7F7F8" : "#171717";
-  const borderCol = isLight ? "#E5E5E7" : "#303030";
-  const primaryText = isLight ? "#0D0D0D" : "#ECECEC";
+  const bgSurface = isLight ? "#FFFFFF" : "#181B23";
+  const subtleSurface = isLight ? "#F0F1F5" : "#11131A";
+  const borderCol = isLight ? "#E2E5EB" : "#2A2F3A";
+  const primaryText = isLight ? "#11131A" : "#E6E8EE";
   const mutedText = isLight ? "#52525B" : "#A1A1AA";
 
   const q = searchQuery.trim().toLowerCase();
@@ -130,6 +131,27 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
     if (!file) return;
     setImportError(null);
     try {
+      // Archives (.zip, or a zipped .skill / .skills) go straight into the Skills library.
+      const head = new Uint8Array(await file.slice(0, 2).arrayBuffer());
+      if (/\.zip$/i.test(file.name) || (head[0] === 0x50 && head[1] === 0x4b)) {
+        if (file.size > 25 * 1024 * 1024) throw new Error("The file is larger than 25 MB.");
+        const dataBase64 = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+          reader.onerror = () => reject(new Error("Could not read the file."));
+          reader.readAsDataURL(file);
+        });
+        const res = await fetch("/api/skills/upload", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ fileName: file.name, dataBase64 }),
+        });
+        const data = await res.json();
+        if (res.status === 409) throw new Error(`${data.error} Use the Skills library tab to replace it.`);
+        if (!res.ok) throw new Error(data.error || "Install failed.");
+        setTab("library");
+        return;
+      }
       const raw = await file.text();
       if (file.name.toLowerCase().endsWith(".json")) {
         const parsed = JSON.parse(raw);
@@ -142,7 +164,7 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
         setCustomInstructions(String(parsed.instructions));
       } else {
         // Parse markdown SKILL.md / .txt cleanly (extract YAML frontmatter if present)
-        let title = file.name.replace(/\.(md|txt)$/i, "").replace(/[-_]+/g, " ");
+        let title = file.name.replace(/\.(md|markdown|txt|skills?)$/i, "").replace(/[-_]+/g, " ");
         let desc = "Imported skill instructions";
         let body = raw.trim();
 
@@ -251,6 +273,18 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setTab("library")}
+            className="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
+            style={{
+              backgroundColor: tab === "library" ? theme.secondaryAccentColor : "transparent",
+              color: tab === "library" ? "#FFFFFF" : mutedText,
+            }}
+          >
+            <Upload className="h-3.5 w-3.5" />
+            <span>Skills Library</span>
+          </button>
+          <button
+            type="button"
             onClick={() => setTab("folders")}
             className="px-3.5 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors"
             style={{
@@ -315,6 +349,12 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
                 </button>
               )}
             </div>
+          )}
+
+          {tab === "library" && (
+            <SkillsLibraryPanel
+              colors={{ surface: bgSurface, subtle: subtleSurface, border: borderCol, text: primaryText, muted: mutedText, accent: theme.secondaryAccentColor }}
+            />
           )}
 
           {tab === "installed" && (
@@ -725,7 +765,7 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
               <input
                 ref={fileRef}
                 type="file"
-                accept=".md,.txt,.json"
+                accept=".md,.markdown,.txt,.json,.skill,.skills,.zip"
                 className="hidden"
                 onChange={handleImportFile}
               />
@@ -735,7 +775,7 @@ export const SkillsAgentsModal: React.FC<SkillsAgentsModalProps> = ({
                 style={{ backgroundColor: subtleSurface, borderColor: borderCol }}
               >
                 <div>
-                  <div className="font-bold">Import SKILL.md, .txt, or .json Skill Pack</div>
+                  <div className="font-bold">Import .md, .skill, .skills, .zip, .txt or .json</div>
                   <div className="text-[11px]" style={{ color: mutedText }}>
                     Auto-fills name, description, and instructions from your local skill file.
                   </div>

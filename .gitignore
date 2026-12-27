@@ -19,3 +19,18 @@ release/
 local-engine/workspaces.json
 local-engine/checkpoints/
 local-engine/uploads/
+
+# End-to-end test output (npm run e2e) and Playwright browser downloads
+e2e-report/
+e2e/.tmp/
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+.playwright/
+ms-playwright/
+.cache/
+
+# Your own data created inside the default Local Engine Folder (never commit these)
+local-engine/history/
+local-engine/skills/

@@ -1,15 +1,35 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { motion, AnimatePresence } from "motion/react";
 import { useAuth } from "./context/AuthContext";
 import { getThemeConfig } from "./lib/themeConfig";
 import { UserHeader } from "./components/UserHeader";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { SettingsModal } from "./components/SettingsModal";
+import { UpdateCards } from "./components/UpdatePanel";
 import { TutorialGuideModal } from "./components/TutorialGuideModal";
 import { RenderingProgressBar } from "./components/RenderingProgressBar";
 import { TypedText } from "./components/TypedText";
+import { SceneCard, type StoryboardScene } from "./components/SceneCard";
+import { ShotsCalculatorPanel } from "./components/ShotsCalculatorPanel";
+import { ThumbnailDirectorCard } from "./components/ThumbnailDirectorCard";
+import { YoutubeStrategistCard } from "./components/YoutubeStrategistCard";
+import { VoicePersonaCard } from "./components/VoicePersonaCard";
+import { NicheDropdownCard } from "./components/NicheDropdownCard";
+import { ToneDropdownCard } from "./components/ToneDropdownCard";
+import { LanguageDropdownCard } from "./components/LanguageDropdownCard";
+import { TargetAudienceCard } from "./components/TargetAudienceCard";
+import { TargetRegionsCard } from "./components/TargetRegionsCard";
+import { ScriptLengthCard } from "./components/ScriptLengthCard";
+import { GreetingsPrefixCard } from "./components/GreetingsPrefixCard";
+import { CustomHookCard } from "./components/CustomHookCard";
+import { scenesWhileTyping } from "./lib/shotsCalc";
+import { CATEGORIES, TRANSFORMATION_LANGUAGES } from "./lib/studioData";
 import { useTypewriter } from "./lib/useTypewriter";
 import { readSseEvents } from "./lib/sse";
+import { HistoryModal } from "./components/HistoryModal";
+import { SetupWizard, SETUP_DISMISSED_KEY } from "./components/SetupWizard";
+import { saveHistoryEntry, makeHistoryTitle, type HistoryItem } from "./lib/historyClient";
+import { scenesToCsv, scenesToJson, scenesToSrt, downloadTextFile } from "./lib/sceneExport";
 import { DesktopAIChatWorkspace, StudioTransferTarget } from "./components/DesktopAIChatWorkspace";
 import { isValidExternalHttpUrl } from "./lib/urlValidator";
 import { readApiError, copyText } from "./lib/api";
@@ -24,23 +44,16 @@ import {
   Film,
   Sparkles,
   TrendingUp,
-  Globe,
   Loader2,
   Trash2,
   Plus,
   RefreshCw,
   Sliders,
-  Sparkle,
-  Search,
-  ChevronDown,
-  ChevronUp,
   ExternalLink,
   Mic,
   MicOff,
   Calculator,
   Image,
-  User,
-  Key,
   Youtube,
   Instagram,
   Facebook,
@@ -54,279 +67,24 @@ import {
   Palette
 } from "lucide-react";
 
-const CATEGORIES = [
-  "None (Auto by Topic)",
-  "3D Modeling & CAD Design",
-  "Animation & Motion Graphics",
-  "Architecture & Interior Design",
-  "Artificial Intelligence (AI)",
-  "Astronomy & Astrophysics",
-  "Automotive & Mobility",
-  "CGI & VFX Production",
-  "Civil Engineering",
-  "Cloud Computing & DevOps",
-  "Computer Science",
-  "Cybersecurity & Ethical Hacking",
-  "Data Science & Big Data",
-  "Digital Marketing & SEO",
-  "Documentary Filmmaking",
-  "Drone Technology & Aviation",
-  "E-Commerce & Dropshipping",
-  "Education & E-Learning",
-  "Electrical Engineering",
-  "Environmental Science & Green Tech",
-  "Fashion & Luxury Lifestyle",
-  "Film & Cinema Studies",
-  "Finance, Crypto & Investing",
-  "Fitness, Bodybuilding & Wellness",
-  "Food & Culinary Arts",
-  "Food Vlogging & Street Food",
-  "Gaming & Esports",
-  "General Knowledge & Trivia",
-  "Geopolitics & World History",
-  "Graphic Design & Branding",
-  "History & Archaeology",
-  "Information Technology (IT)",
-  "Islamic Studies & Spiritual Reminders",
-  "Life Coaching & Personal Growth",
-  "Mechanical & Robotics Engineering",
-  "Medical, Health & Biotech",
-  "Motivation & High Performance",
-  "Music Production & Audio Engineering",
-  "Natural World & Wildlife",
-  "Neuroscience & Psychology",
-  "Nuclear Energy & Physics",
-  "Quantum Physics & Computing",
-  "Real Estate & Property Investment",
-  "Renewable Energy & Sustainability",
-  "Robotics & Automation",
-  "Science & Space Exploration",
-  "Software Engineering & Coding",
-  "Technology & Gadget Reviews",
-  "Travel, Adventure & Culture",
-  "UI/UX Design & Product Strategy",
-  "Visual Effects & Compositing",
-  "Web Development & SaaS"
-];
-
-const TUTORIAL_TONES = [
-  "Academic & Research Expert",
-  "Authoritative News Anchor",
-  "Bedtime Storyteller (Calm & Soothing)",
-  "Business Executive & Pitch Tone",
-  "Casual & Conversational",
-  "Cinematic Trailer Style",
-  "Coding Bootcamp Mentor",
-  "Comedy & Sarcastic Commentary",
-  "Direct & Punchy Short-Form",
-  "Dramatic Narrative (Hyped)",
-  "Deep Informative (Analytical)",
-  "Debate & Persuasive Orator",
-  "Educational Kids & Teen Friendly",
-  "Empathetic Counseling & Support",
-  "Energetic Fitness Trainer",
-  "Engaging Food Blogger Vibe",
-  "Epic Legendary Tone",
-  "Exciting Tech Enthusiast",
-  "Fast Paced Explainer (YouTube FB)",
-  "Financial Analyst & Market Expert",
-  "Friendly Neighborhood Tutor",
-  "Funny and Entertaining",
-  "Futuristic Sci-Fi Guide",
-  "Gaming Shoutcaster & Streamer",
-  "Hard Hitting Investigative Journalist",
-  "High Conversion Sales Copywriter",
-  "High Energy Motivational Masterclass",
-  "Historical Chronological Narrator",
-  "Informative Health Explainer",
-  "Islamic / Religious Tone",
-  "Luxury & Premium Elegance",
-  "Mystery & Suspense Unraveler",
-  "Nostalgic & Retro Storyteller",
-  "Passionate Story Teller",
-  "Philosophical & Thought Provoking",
-  "Poetic Relatable (Shayari Vibe)",
-  "Professional Clear Speaker",
-  "Professional & Technical",
-  "Quick Tips & Hacks Specialist",
-  "Real Estate & Luxury Agent",
-  "Science-Based Tutorial (Easy Explanation)",
-  "Scientific Skeptic & Mythbuster",
-  "Self-Improvement & Mindfulness",
-  "Soft Whisper / ASMR Relaxation",
-  "Spiritual Peace & Meditation",
-  "Tech Reviewer & Hands-on Critic",
-  "Travel Guide & Local Culture Explorer",
-  "True Crime Suspense Narrator",
-  "Urban Streetwise & Trendy",
-  "Warm Friendly Conversational"
-];
-
-const ALL_COUNTRIES = [
-  "Pakistan",
-  "India",
-  "Bangladesh",
-  "Saudi Arabia",
-  "United Arab Emirates",
-  "United Kingdom",
-  "United States",
-  "Canada",
-  "Australia",
-  "Germany",
-  "France",
-  "Japan",
-  "China",
-  "Turkey",
-  "Iran",
-  "Egypt",
-  "Malaysia",
-  "Indonesia",
-  "South Africa",
-  "Brazil",
-  "Mexico",
-  "Russia",
-  "South Korea",
-  "Spain",
-  "Italy",
-  "Singapore",
-  "Oman",
-  "Qatar",
-  "Kuwait",
-  "Bahrain",
-  "Norway",
-  "Sweden",
-  "Switzerland",
-  "Netherlands",
-  "New Zealand"
-];
-
-const TRANSFORMATION_LANGUAGES = [
-  { id: "urdu-writing", label: "🇵🇰 اردو تحریر (Nastaliq Script)", name: "Urdu (Nastaliq)" },
-  { id: "urdu-roman", label: "🇵🇰 Convert to Urdu Roman (Latin Alphabet)", name: "Urdu Roman" },
-  { id: "english", label: "🇬🇧 Convert to English (Polished/Fluent)", name: "English" },
-  { id: "hindi", label: "🇮🇳 Hindi Script (Urdu Wording & Accent)", name: "Hindi" },
-  { id: "spanish", label: "🇪🇸 Spanish (Español)", name: "Spanish" },
-  { id: "french", label: "🇫🇷 French (Français)", name: "French" },
-  { id: "german", label: "🇩🇪 German (Deutsch)", name: "German" },
-  { id: "arabic", label: "🇸🇦 Arabic (العربية)", name: "Arabic" },
-  { id: "bengali", label: "🇧🇩 Bengali (বাংলা)", name: "Bengali" },
-  { id: "portuguese", label: "🇧🇷 Portuguese (Português)", name: "Portuguese" },
-  { id: "russian", label: "🇷🇺 Russian (Русский)", name: "Russian" },
-  { id: "japanese", label: "🇯🇵 Japanese (日本語)", name: "Japanese" },
-  { id: "chinese-simplified", label: "🇨🇳 Chinese (Simplified / 简体中文)", name: "Chinese Simplified" },
-  { id: "chinese-traditional", label: "🇹🇼 Chinese (Traditional / 繁體中文)", name: "Chinese Traditional" },
-  { id: "indonesian", label: "🇮🇩 Indonesian (Bahasa Indonesia)", name: "Indonesian" },
-  { id: "turkish", label: "🇹🇷 Turkish (Türkçe)", name: "Turkish" },
-  { id: "italian", label: "🇮🇹 Italian (Italiano)", name: "Italian" },
-  { id: "korean", label: "🇰🇷 Korean (한국어)", name: "Korean" },
-  { id: "farsi", label: "🇮🇷 Persian / Farsi (فارسی)", name: "Persian / Farsi" },
-  { id: "pashto", label: "🇦🇫 Pashto (پښتو)", name: "Pashto" },
-  { id: "sindhi", label: "🇵🇰 Sindhi (سنڌي)", name: "Sindhi" },
-  { id: "punjabi", label: "🇮🇳 Punjabi (ਪੰਜਾਬੀ / پنجابی)", name: "Punjabi" },
-  { id: "vietnamese", label: "🇻🇳 Vietnamese (Tiếng Việt)", name: "Vietnamese" },
-  { id: "thai", label: "🇹🇭 Thai (ไทย)", name: "Thai" },
-  { id: "tagalog", label: "🇵🇭 Tagalog / Filipino", name: "Tagalog" },
-  { id: "dutch", label: "🇳🇱 Dutch (Nederlands)", name: "Dutch" },
-  { id: "polish", label: "🇵🇱 Polish (Polski)", name: "Polish" },
-  { id: "swedish", label: "🇸🇪 Swedish (Svenska)", name: "Swedish" },
-  { id: "norwegian", label: "🇳🇴 Norwegian (Norsk)", name: "Norwegian" },
-  { id: "finnish", label: "🇫🇮 Finnish (Suomi)", name: "Finnish" },
-  { id: "danish", label: "🇩🇰 Danish (Dansk)", name: "Danish" },
-  { id: "greek", label: "🇬🇷 Greek (Ελληνικά)", name: "Greek" },
-  { id: "hebrew", label: "🇮🇱 Hebrew (עברית)", name: "Hebrew" },
-  { id: "tamil", label: "🇮🇳 Tamil (தமிழ்)", name: "Tamil" },
-  { id: "telugu", label: "🇮🇳 Telugu (తెలుగు)", name: "Telugu" },
-  { id: "marathi", label: "🇮🇳 Marathi (मराठी)", name: "Marathi" },
-  { id: "gujarati", label: "🇮🇳 Gujarati (ગુજરાતી)", name: "Gujarati" },
-  { id: "malayalam", label: "🇮🇳 Malayalam (മലയാളം)", name: "Malayalam" },
-  { id: "kannada", label: "🇮🇳 Kannada (ಕನ್ನಡ)", name: "Kannada" },
-  { id: "malay", label: "🇲🇾 Malay (Bahasa Melayu)", name: "Malay" },
-  { id: "czech", label: "🇨🇿 Czech (Čeština)", name: "Czech" },
-  { id: "romanian", label: "🇷🇴 Romanian (Română)", name: "Romanian" },
-  { id: "hungarian", label: "🇭🇺 Hungarian (Magyar)", name: "Hungarian" },
-  { id: "ukrainian", label: "🇺🇦 Ukrainian (Українська)", name: "Ukrainian" },
-  { id: "afrikaans", label: "🇿🇦 Afrikaans", name: "Afrikaans" },
-  { id: "swahili", label: "🇰🇪 Swahili (Kiswahili)", name: "Swahili" }
-];
-
-const TARGET_AUDIENCES = [
-  {
-    id: "all",
-    label: "All Ages · Universal Audience (For Everyone)",
-    badge: "For All Ages",
-    shortTitle: "Universal Audience (For All)",
-    styleSummary: "Balanced, clear, inclusive & universally relatable phrasing for all viewers"
-  },
-  {
-    id: "children_10",
-    label: "Children / Kids (Up to 10 Years)",
-    badge: "Up to 10 Yrs",
-    shortTitle: "Children / Kids (Up to 10 Years)",
-    styleSummary: "Playful, wonder-filled, ultra-simple words & lively expressive cues"
-  },
-  {
-    id: "teenagers_20",
-    label: "Teenagers & Youth (Up to 20 Years)",
-    badge: "Up to 20 Yrs",
-    shortTitle: "Teenagers (Up to 20 Years)",
-    styleSummary: "Fast-paced, high-retention hooks, dynamic rhythm & relatable examples"
-  },
-  {
-    id: "young_30",
-    label: "Young Adults (Up to 30 Years)",
-    badge: "Up to 30 Yrs",
-    shortTitle: "Young Adults (Up to 30 Years)",
-    styleSummary: "Modern, ambitious, actionable & career/lifestyle growth perspective"
-  },
-  {
-    id: "adults_40",
-    label: "Adults & Professionals (Up to 40 Years)",
-    badge: "Up to 40 Yrs",
-    shortTitle: "Adults (Up to 40 Years)",
-    styleSummary: "Analytical, articulate, evidence-backed & practical high-value prose"
-  },
-  {
-    id: "men_50",
-    label: "Men & Mature Adults (Up to 50 Years)",
-    badge: "Up to 50 Yrs",
-    shortTitle: "Men & Mature (Up to 50 Years)",
-    styleSummary: "Seasoned, authoritative, pragmatic & leadership-focused delivery"
-  },
-  {
-    id: "men_60",
-    label: "Senior Men & Veterans (Up to 60 Years)",
-    badge: "Up to 60 Yrs",
-    shortTitle: "Senior Men (Up to 60 Years)",
-    styleSummary: "Dignified, composed, classic vocabulary & respectful honorifics"
-  },
-  {
-    id: "old_80",
-    label: "Old / Elders & Seniors (Up to 80 Years)",
-    badge: "Up to 80 Yrs",
-    shortTitle: "Old / Elders (Up to 80 Years)",
-    styleSummary: "Highly respectful, calm, soothing, unhurried & crystal-clear wording"
-  }
-];
-
 export default function App() {
   const {
     isApiKeyModalOpen,
     setIsApiKeyModalOpen,
     isSettingsModalOpen,
     setIsSettingsModalOpen,
-    isImageStudioOpen,
-    setIsImageStudioOpen,
-    initialImagePrompt,
-    openImageStudioWithPrompt,
     modelSettings,
     currentTheme,
-    currentBrand,
     activeProviderConfig,
     activeWorkspace,
     setActiveWorkspace,
+    isHistoryModalOpen,
+    setIsHistoryModalOpen,
+    envKeyStatus,
+    setIsSetupWizardOpen,
   } = useAuth();
 
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const theme = getThemeConfig(currentTheme);
 
   const [lastModelUsed, setLastModelUsed] = useState<string | null>(null);
 
@@ -430,10 +188,8 @@ export default function App() {
   const [topicWordLimit, setTopicWordLimit] = useState<number>(1000);
   const [videoUrl, setVideoUrl] = useState("");
   const [isExtractingUrl, setIsExtractingUrl] = useState(false);
-  const [isGeneratingWithGemini, setIsGeneratingWithGemini] = useState(false);
   const [transcriptNotice, setTranscriptNotice] = useState<string | null>(null);
   const [topicGenerating, setTopicGenerating] = useState(false);
-  const [showArchitectLink, setShowArchitectLink] = useState(false);
 
   // Scene Prompt Generator States
   const [transcriptInput, setTranscriptInput] = useState("");
@@ -448,45 +204,21 @@ export default function App() {
   const [storyboardFormat, setStoryboardFormat] = useState<"16:9" | "9:16" | "1:1" | "none">("16:9");
   
   // Shots Calculator States (string inputs prevent mid-typing reset bugs)
-  const [calcVideoMinutes, setCalcVideoMinutes] = useState<number>(10);
-  const [calcVideoSeconds, setCalcVideoSeconds] = useState<number>(0);
-  const [calcShotDuration, setCalcShotDuration] = useState<number>(8);
   const [calcMinsInput, setCalcMinsInput] = useState<string>("10");
   const [calcSecsInput, setCalcSecsInput] = useState<string>("0");
   const [calcShotSecInput, setCalcShotSecInput] = useState<string>("8");
   const [shotsAppliedFeedback, setShotsAppliedFeedback] = useState<string | null>(null);
   const [showShotsCalculator, setShowShotsCalculator] = useState(false);
 
-  const computeCalculatedShots = (mins: number, secs: number, shotSec: number) => {
-    const safeMins = Math.max(0, Number.isFinite(mins) ? mins : 0);
-    const safeSecs = Math.min(59, Math.max(0, Number.isFinite(secs) ? secs : 0));
-    const safeShot = Math.max(1, Number.isFinite(shotSec) ? shotSec : 1);
-    const totalSeconds = safeMins * 60 + safeSecs;
-    const totalShots = totalSeconds > 0 ? Math.max(1, Math.ceil(totalSeconds / safeShot)) : 0;
-    return { safeMins, safeSecs, safeShot, totalSeconds, totalShots };
-  };
-
   const handleShotsInputUpdate = (nextMinsStr: string, nextSecsStr: string, nextShotStr: string) => {
     setCalcMinsInput(nextMinsStr);
     setCalcSecsInput(nextSecsStr);
     setCalcShotSecInput(nextShotStr);
-
-    const parsedMins = Math.max(0, parseInt(nextMinsStr, 10) || 0);
-    const parsedSecs = Math.min(59, Math.max(0, parseInt(nextSecsStr, 10) || 0));
-    const parsedShot = Math.max(1, parseInt(nextShotStr, 10) || 1);
-
-    setCalcVideoMinutes(parsedMins);
-    setCalcVideoSeconds(parsedSecs);
-    setCalcShotDuration(parsedShot);
-
-    const { totalShots } = computeCalculatedShots(parsedMins, parsedSecs, parsedShot);
-    // Do not push half-typed values (an empty shot time counts as 1 second and would jump to 500 scenes).
-    if (totalShots > 0 && nextShotStr.trim() !== "" && nextMinsStr.trim() !== "") {
-      setNumScenes(Math.min(500, totalShots));
-    }
+    const next = scenesWhileTyping(nextMinsStr, nextSecsStr, nextShotStr);
+    if (next !== null) setNumScenes(next);
     setShotsAppliedFeedback(null);
   };
-  const [scenes, setScenes] = useState<Array<{ id: number; text: string; isEditing?: boolean; loading?: boolean; typing?: boolean; failed?: boolean }>>([]);
+  const [scenes, setScenes] = useState<StoryboardScene[]>([]);
   const [scenesLoading, setScenesLoading] = useState(false);
   const [sceneProgress, setSceneProgress] = useState<{ done: number; total: number }>({ done: 0, total: 0 });
   const [sceneNotice, setSceneNotice] = useState<string | null>(null);
@@ -512,7 +244,6 @@ export default function App() {
 
   // Audio state
   const [isPlayingAudio, setIsPlayingAudio] = useState(false);
-  const [utterance, setUtterance] = useState<SpeechSynthesisUtterance | null>(null);
   const [availableVoices, setAvailableVoices] = useState<SpeechSynthesisVoice[]>([]);
   const [selectedVoiceName, setSelectedVoiceName] = useState<string>("");
 
@@ -696,6 +427,7 @@ export default function App() {
     setLoading(true);
     setError(null);
     setPolishedScript("");
+    scriptSavePendingRef.current = true;
     setScriptAnimate(true);
     setScriptStatus("Connecting to the model...");
 
@@ -756,6 +488,8 @@ export default function App() {
             setScriptStatus("Writing...");
           } else if (ev.type === "status" && ev.stage === "adjusting") {
             setScriptStatus(`Checking length (${ev.words} of ${ev.target} words)...`);
+          } else if (ev.type === "status" && ev.stage === "section") {
+            setScriptStatus(`Writing part ${ev.index} of ${ev.total} (${ev.words} of ${ev.target} words so far)...`);
           } else if (ev.type === "done") {
             finalData = ev;
           } else if (ev.type === "error") {
@@ -1178,7 +912,6 @@ export default function App() {
     };
 
     setIsPlayingAudio(true);
-    setUtterance(newUtterance);
     window.speechSynthesis.speak(newUtterance);
   };
 
@@ -1237,7 +970,6 @@ export default function App() {
     if (!headers) return;
 
     if (mode === "gemini") {
-      setIsGeneratingWithGemini(true);
     } else {
       setIsExtractingUrl(true);
     }
@@ -1263,7 +995,6 @@ export default function App() {
       setError(err.message || "Error extracting transcript.");
     } finally {
       setIsExtractingUrl(false);
-      setIsGeneratingWithGemini(false);
     }
   };
 
@@ -1275,16 +1006,17 @@ export default function App() {
     if (!file) return;
     setError(null);
 
-    // Client-side file size check (5MB limit)
-    const MAX_FILE_SIZE = 5 * 1024 * 1024;
+    // Client-side file size check (20MB limit)
+    const MAX_FILE_SIZE = 20 * 1024 * 1024;
     if (file.size > MAX_FILE_SIZE) {
-      setError("File exceeds the 5MB size limit. Please upload a smaller document.");
+      setError("File exceeds the 20MB size limit. Please upload a smaller document.");
       return;
     }
 
     const reader = new FileReader();
 
-    if (file.name.endsWith(".txt")) {
+    const lowerName = file.name.toLowerCase();
+    if (lowerName.endsWith(".txt") || lowerName.endsWith(".md")) {
       reader.onload = (event) => {
         const text = event.target?.result as string;
         onSuccess(text);
@@ -1293,7 +1025,7 @@ export default function App() {
         setError("Failed to read text file. Please try again.");
       };
       reader.readAsText(file);
-    } else if (file.name.endsWith(".pdf")) {
+    } else if (/\.(pdf|docx?)$/.test(lowerName)) {
       reader.onload = async (event) => {
         const base64Data = (event.target?.result as string).split(",")[1];
         const headers = checkAccessAndGetHeaders();
@@ -1312,28 +1044,28 @@ export default function App() {
             body: JSON.stringify({
               model: modelSettings.transcriptCleaning,
               fileName: file.name,
-              fileType: file.type || "application/pdf",
+              fileType: file.type,
               fileData: base64Data,
             }),
           });
           if (!res.ok) {
-            throw new Error(await readApiError(res, "Failed to parse PDF."));
+            throw new Error(await readApiError(res, "Failed to read the document."));
           }
           const data = await res.json();
           onSuccess(data.extractedText);
         } catch (err: any) {
-          setError(err.message || "Error parsing PDF.");
+          setError(err.message || "Error reading the document.");
         } finally {
           if (setLoadingState) setLoadingState(false);
           else setLoading(false);
         }
       };
       reader.onerror = () => {
-        setError("Failed to read PDF file. Please try again.");
+        setError("Failed to read the file. Please try again.");
       };
       reader.readAsDataURL(file);
     } else {
-      setError("Unsupported file type. Please upload a valid .txt or .pdf file.");
+      setError("Unsupported file type. Please upload a valid .txt, .md, .pdf or .docx file.");
     }
   };
 
@@ -1409,6 +1141,7 @@ export default function App() {
     setScenesLoading(true);
     setError(null);
     setSceneNotice(null);
+    sceneSavePendingRef.current = true;
     setScenes([]);
     setSceneProgress({ done: 0, total: numScenes });
     try {
@@ -1477,6 +1210,108 @@ export default function App() {
     }
   };
 
+  // First run: nothing configured yet -> offer the quick setup once (it can be skipped; skipping is remembered).
+  useEffect(() => {
+    if (!envKeyStatus) return;
+    const configured =
+      envKeyStatus.gemini.configured || envKeyStatus.openai.configured || envKeyStatus.claude.configured || (envKeyStatus.aiProvider === "local" && envKeyStatus.local.configured);
+    if (configured) return;
+    let dismissed = false;
+    try {
+      dismissed = localStorage.getItem(SETUP_DISMISSED_KEY) === "1";
+    } catch {
+      // ignore
+    }
+    if (!dismissed) setIsSetupWizardOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [envKeyStatus]);
+
+  // ---- History: every finished script / storyboard is saved automatically (see server/historyStore.ts) ----
+  const scriptSavePendingRef = useRef(false);
+  const sceneSavePendingRef = useRef(false);
+  useEffect(() => {
+    if (loading || !scriptSavePendingRef.current) return;
+    scriptSavePendingRef.current = false;
+    if (error || !polishedScript.trim()) return; // failed or empty runs are not saved
+    saveHistoryEntry({
+      type: "script",
+      title: makeHistoryTitle("script", { polishedScript, rawScript }),
+      data: { rawScript, polishedScript, transformation, voicePersona, topicNiche, targetAudience, wordCount },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loading]);
+  useEffect(() => {
+    if (scenesLoading || !sceneSavePendingRef.current) return;
+    sceneSavePendingRef.current = false;
+    const done = scenes.filter((sc) => sc.text.trim());
+    if (error || done.length === 0) return;
+    const plain = scenes.map((sc) => ({ id: sc.id, text: sc.text }));
+    saveHistoryEntry({
+      type: "storyboard",
+      title: makeHistoryTitle("storyboard", { transcript: transcriptInput, scenes: plain }),
+      data: { transcript: transcriptInput, scenes: plain, numScenes, category: topicNiche, storyboardFormat, promptLineCount },
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scenesLoading]);
+
+  // Put a saved item back into the Studio.
+  const restoreFromHistory = (item: HistoryItem) => {
+    const d: Record<string, any> = item.data || {};
+    setActiveWorkspace("studio");
+    setError(null);
+    setSceneNotice(null);
+    if (item.type === "script") {
+      setRawScript(String(d.rawScript ?? ""));
+      setScriptAnimate(false);
+      setPolishedScript(String(d.polishedScript ?? ""));
+      if (typeof d.transformation === "string") setTransformation(d.transformation);
+      if (d.voicePersona === "female" || d.voicePersona === "male") setVoicePersona(d.voicePersona);
+      if (typeof d.topicNiche === "string") setTopicNiche(d.topicNiche);
+      if (typeof d.targetAudience === "string") setTargetAudience(d.targetAudience as any);
+      if (Number.isFinite(Number(d.wordCount))) setWordCount(Number(d.wordCount));
+    } else {
+      setTranscriptInput(String(d.transcript ?? ""));
+      const list: any[] = Array.isArray(d.scenes) ? d.scenes : [];
+      setScenes(
+        list.map((sc, i) => {
+          const text = String(sc?.text ?? "");
+          return { id: Number(sc?.id) || i + 1, text, ...(text.trim() ? {} : { failed: true }) };
+        })
+      );
+      if (Number.isFinite(Number(d.numScenes))) setNumScenes(Math.max(1, Math.min(500, Number(d.numScenes))));
+      if (typeof d.category === "string") setTopicNiche(d.category);
+      if (["16:9", "9:16", "1:1", "none"].includes(d.storyboardFormat)) setStoryboardFormat(d.storyboardFormat);
+      if (Number.isFinite(Number(d.promptLineCount))) setPromptLineCount(Number(d.promptLineCount));
+    }
+  };
+
+  // Seconds each scene lasts in exports: the Shots Calculator's shot time (default 8 s).
+  const exportSecondsPerScene = Math.max(1, parseInt(calcShotSecInput, 10) || 8);
+  const exportBaseName = `Storyboard_${contentCategory.replace(/\s+/g, "_")}`;
+  const handleExportScenes = (kind: "csv" | "json" | "srt") => {
+    const usable = scenes.filter((sc) => sc.text.trim());
+    if (usable.length === 0) return;
+    if (kind === "csv") downloadTextFile(`${exportBaseName}.csv`, scenesToCsv(scenes, exportSecondsPerScene), "text/csv");
+    else if (kind === "json") downloadTextFile(`${exportBaseName}.json`, scenesToJson(scenes, exportSecondsPerScene), "application/json");
+    else downloadTextFile(`${exportBaseName}.srt`, scenesToSrt(scenes, exportSecondsPerScene), "application/x-subrip");
+  };
+
+  // Retry every scene that failed, one after another (each uses its own part of the story, like the Regen button).
+  const failedSceneIds = scenes.filter((sc) => sc.failed && !sc.text.trim()).map((sc) => sc.id);
+  const [retryingFailed, setRetryingFailed] = useState(false);
+  const handleRetryFailedScenes = async () => {
+    if (retryingFailed) return;
+    setRetryingFailed(true);
+    try {
+      for (const id of failedSceneIds) {
+        await handleRegenerateSingleScene(id);
+      }
+      setSceneNotice(null);
+    } finally {
+      setRetryingFailed(false);
+    }
+  };
+
   const handleCopyAllScenes = async () => {
     if (scenes.length === 0) return;
     const allText = scenes.map((s) => `Scene ${s.id}: ${s.text}`).join("\n\n");
@@ -1503,8 +1338,8 @@ export default function App() {
       <head><title>Cinematic Storyboard - ${contentCategory}</title>
       <style>
         body { font-family: Arial, sans-serif; line-height: 1.6; }
-        h1 { color: #00FF01; border-bottom: 1px solid #ddd; padding-bottom: 5px; }
-        .scene { margin-bottom: 25px; padding: 15px; border-left: 3px solid #00FF01; background: #f9f9f9; }
+        h1 { color: #4F46E5; border-bottom: 1px solid #ddd; padding-bottom: 5px; }
+        .scene { margin-bottom: 25px; padding: 15px; border-left: 3px solid #4F46E5; background: #f9f9f9; }
         .scene-title { font-weight: bold; font-size: 14px; margin-bottom: 8px; color: #111; }
       </style>
       </head>
@@ -1592,7 +1427,6 @@ export default function App() {
   };
 
   const isLight = theme.isLight;
-  const btnTextColor = "#ffffff";
 
   const panelShadow = isLight
     ? "0 12px 32px -4px rgba(0, 0, 0, 0.08), 0 4px 12px -3px rgba(0, 0, 0, 0.03)"
@@ -1610,7 +1444,10 @@ export default function App() {
         canDismiss={true}
       />
       <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+      <UpdateCards colors={{ accent: theme.accentColor, text: theme.textColorCode, muted: theme.secondaryTextColorCode, card: theme.cardBgCode, border: theme.cardBorderCode }} />
       <TutorialGuideModal />
+      <SetupWizard />
+      <HistoryModal isOpen={isHistoryModalOpen} onClose={() => setIsHistoryModalOpen(false)} onOpenItem={restoreFromHistory} />
 
       {activeWorkspace === "chat" ? (
         <div className="relative z-10 w-full pt-3">
@@ -1682,1502 +1519,40 @@ export default function App() {
           <div className="min-w-0 space-y-4">
             
             {/* VOICE PERSONA CARD - ROUNDED GLASS TABS */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <label className="text-xs font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                Voice Persona (Speaker)
-              </label>
-              <div className="grid grid-cols-2 gap-2 p-1.5 rounded-2xl glass-card border" style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}50` }}>
-                <button
-                  id="btn-voice-female"
-                  onClick={() => setVoicePersona("female")}
-                  className={`glass-button py-2 px-4 font-display text-xs transition-all duration-300 flex items-center justify-center gap-2 border ${
-                    voicePersona === "female"
-                      ? "rounded-[17px] font-extrabold shadow-lg scale-100"
-                      : "bg-transparent border-transparent hover:opacity-100 opacity-70 rounded-xl font-bold"
-                  } hover:scale-102 active:scale-95`}
-                  style={voicePersona === "female" ? { backgroundColor: theme.accentColor, color: "#ffffff", borderColor: theme.accentColor } : { color: theme.textColorCode }}
-                >
-                  <span className={`h-2.5 w-2.5 rounded-full ${voicePersona === "female" ? "bg-black" : "bg-purple-400"}`} />
-                  FEMALE
-                </button>
-                <button
-                  id="btn-voice-male"
-                  onClick={() => setVoicePersona("male")}
-                  className={`glass-button py-2 px-4 font-display text-xs transition-all duration-300 flex items-center justify-center gap-2 border ${
-                    voicePersona === "male"
-                      ? "rounded-[17px] font-extrabold shadow-lg scale-100"
-                      : "bg-transparent border-transparent hover:opacity-100 opacity-70 rounded-xl font-bold"
-                  } hover:scale-102 active:scale-95`}
-                  style={voicePersona === "male" ? { backgroundColor: theme.accentColor, color: "#ffffff", borderColor: theme.accentColor } : { color: theme.textColorCode }}
-                >
-                  <span className={`h-2.5 w-2.5 rounded-full ${voicePersona === "male" ? "bg-black" : "bg-sky-400"}`} />
-                  MALE
-                </button>
-              </div>
-            </div>
+            <VoicePersonaCard panelShadow={panelShadow} setVoicePersona={setVoicePersona} theme={theme} voicePersona={voicePersona} />
 
             {/* TOPIC DOMAIN / NICHE SEARCHABLE DROPDOWN */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                  <TrendingUp className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                  Domain (50+ SEO Niches)
-                </label>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-extrabold shadow-sm shrink-0" style={{ backgroundColor: `${theme.accentColor}25`, color: theme.textColorCode }}>
-                  {topicNiche || "Select Domain"}
-                </span>
-              </div>
-
-              {/* Trigger Button */}
-              <button
-                type="button"
-                onClick={() => setIsNicheDropdownOpen(!isNicheDropdownOpen)}
-                className="glass-input w-full rounded-xl py-2.5 px-4 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                style={{
-                  backgroundColor: theme.inputBg,
-                  borderColor: isNicheDropdownOpen ? theme.accentColor : (theme.isLight ? "#E5E5E5" : "transparent"),
-                  color: theme.textColorCode
-                }}
-              >
-                <span className="truncate pr-2 font-bold">{topicNiche || "None (Auto by Topic)"}</span>
-                {isNicheDropdownOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                )}
-              </button>
-              {topicNiche === "None (Auto by Topic)" && (
-                <p className="text-[10px] font-mono opacity-80 leading-snug" style={{ color: theme.textColorCode }}>
-                  Auto mode active: Domain &amp; visual context will automatically adapt to your Topic / Script.
-                </p>
-              )}
-
-              {/* Expandable Dropdown with Real-Time Search */}
-              {isNicheDropdownOpen && (
-                <div className="space-y-2.5 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                    <input
-                      type="text"
-                      placeholder="Search domain (e.g. AI, Cyber, Finance, CAD, History)..."
-                      value={nicheSearchQuery}
-                      onChange={(e) => setNicheSearchQuery(e.target.value)}
-                      className="glass-input w-full rounded-xl py-2 pl-9 pr-8 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{ backgroundColor: theme.inputBg, borderColor: theme.isLight ? "#E5E5E5" : "transparent", color: theme.textColorCode }}
-                    />
-                    {nicheSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setNicheSearchQuery("")}
-                        className="absolute right-3 top-2.5 text-[10px] cursor-pointer font-bold"
-                        style={{ color: theme.textColorCode }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl max-h-[180px] overflow-y-auto p-1.5 space-y-1 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: theme.accentColor }}>
-                    {CATEGORIES.filter(cat =>
-                      cat.toLowerCase().includes(nicheSearchQuery.toLowerCase())
-                    ).map((cat) => {
-                      const isSelected = topicNiche === cat;
-                      return (
-                        <button
-                          key={cat}
-                          type="button"
-                          onClick={() => {
-                            setTopicNiche(cat);
-                            setIsNicheDropdownOpen(false);
-                          }}
-                          className={`glass-button w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-mono transition-all flex items-center justify-between cursor-pointer border ${
-                            isSelected
-                              ? "font-extrabold shadow-md scale-[1.01]"
-                              : "border-transparent opacity-80 hover:opacity-100"
-                          }`}
-                          style={isSelected ? {
-                            backgroundColor: `${theme.accentColor}25`,
-                            borderColor: theme.accentColor,
-                            color: theme.textColorCode
-                          } : { color: theme.textColorCode }}
-                        >
-                          <span className="truncate pr-2">{cat}</span>
-                          {isSelected ? (
-                            <span className="text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm shrink-0" style={{ backgroundColor: theme.accentColor, color: "#ffffff" }}>
-                              ✓ Active
-                            </span>
-                          ) : (
-                            <span className="text-[9px] opacity-60 shrink-0">Select</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    {CATEGORIES.filter(cat =>
-                      cat.toLowerCase().includes(nicheSearchQuery.toLowerCase())
-                    ).length === 0 && (
-                      <div className="text-[10px] text-gray-400 font-mono text-center py-4">
-                        No domains match "{nicheSearchQuery}"
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <NicheDropdownCard isNicheDropdownOpen={isNicheDropdownOpen} nicheSearchQuery={nicheSearchQuery} panelShadow={panelShadow} setIsNicheDropdownOpen={setIsNicheDropdownOpen} setNicheSearchQuery={setNicheSearchQuery} setTopicNiche={setTopicNiche} theme={theme} topicNiche={topicNiche} />
 
             {/* TUTORIAL & LITERATURE TONES SEARCHABLE DROPDOWN */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                  <Sparkles className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                  Tutorial & Literature Tool (50+ Tones)
-                </label>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-extrabold shadow-sm shrink-0 truncate max-w-[150px]" style={{ backgroundColor: `${theme.accentColor}25`, color: theme.textColorCode }}>
-                  {tutorialTone || "Select Tone"}
-                </span>
-              </div>
-
-              {/* Trigger Button */}
-              <button
-                type="button"
-                onClick={() => setIsToneDropdownOpen(!isToneDropdownOpen)}
-                className="glass-input w-full rounded-xl py-2.5 px-4 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                style={{
-                  backgroundColor: theme.inputBg,
-                  borderColor: isToneDropdownOpen ? theme.accentColor : (theme.isLight ? "#E5E5E5" : "transparent"),
-                  color: theme.textColorCode
-                }}
-              >
-                <span className="truncate pr-2 font-bold">{tutorialTone || "Select Tone / Vibe..."}</span>
-                {isToneDropdownOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                )}
-              </button>
-
-              {/* Expandable Dropdown with Real-Time Search */}
-              {isToneDropdownOpen && (
-                <div className="space-y-2.5 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                    <input
-                      type="text"
-                      placeholder="Search tone (e.g. Conversational, Storyteller, Hype, Poetic)..."
-                      value={toneSearchQuery}
-                      onChange={(e) => setToneSearchQuery(e.target.value)}
-                      className="glass-input w-full rounded-xl py-2 pl-9 pr-8 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{ backgroundColor: theme.inputBg, borderColor: theme.isLight ? "#E5E5E5" : "transparent", color: theme.textColorCode }}
-                    />
-                    {toneSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setToneSearchQuery("")}
-                        className="absolute right-3 top-2.5 text-[10px] cursor-pointer font-bold"
-                        style={{ color: theme.textColorCode }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="rounded-xl max-h-[180px] overflow-y-auto p-1.5 space-y-1 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: theme.accentColor }}>
-                    {TUTORIAL_TONES.filter(t =>
-                      t.toLowerCase().includes(toneSearchQuery.toLowerCase())
-                    ).map((toneItem) => {
-                      const isSelected = tutorialTone === toneItem;
-                      return (
-                        <button
-                          key={toneItem}
-                          type="button"
-                          onClick={() => {
-                            setTutorialTone(toneItem);
-                            setIsToneDropdownOpen(false);
-                          }}
-                          className={`glass-button w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-mono transition-all flex items-center justify-between cursor-pointer border ${
-                            isSelected
-                              ? "font-extrabold shadow-md scale-[1.01]"
-                              : "border-transparent opacity-80 hover:opacity-100"
-                          }`}
-                          style={isSelected ? {
-                            backgroundColor: `${theme.accentColor}25`,
-                            borderColor: theme.accentColor,
-                            color: theme.textColorCode
-                          } : { color: theme.textColorCode }}
-                        >
-                          <span className="truncate pr-2">{toneItem}</span>
-                          {isSelected ? (
-                            <span className="text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm shrink-0" style={{ backgroundColor: theme.accentColor, color: "#ffffff" }}>
-                              ✓ Active
-                            </span>
-                          ) : (
-                            <span className="text-[9px] opacity-60 shrink-0">Select</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    {TUTORIAL_TONES.filter(t =>
-                      t.toLowerCase().includes(toneSearchQuery.toLowerCase())
-                    ).length === 0 && (
-                      <div className="text-[10px] text-gray-400 font-mono text-center py-4">
-                        No tones match "{toneSearchQuery}"
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <ToneDropdownCard isToneDropdownOpen={isToneDropdownOpen} panelShadow={panelShadow} setIsToneDropdownOpen={setIsToneDropdownOpen} setToneSearchQuery={setToneSearchQuery} setTutorialTone={setTutorialTone} theme={theme} toneSearchQuery={toneSearchQuery} tutorialTone={tutorialTone} />
 
             {/* TRANSFORMATION OPTIONS & MULTI-LANGUAGE ENGINE */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                  <Globe className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                  Transformation Option
-                </label>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded-full font-extrabold shadow-sm shrink-0" style={{ backgroundColor: `${theme.accentColor}25`, color: theme.textColorCode }}>
-                  {TRANSFORMATION_LANGUAGES.find(l => l.id === transformation)?.name || "Language Selected"}
-                </span>
-              </div>
-
-              {/* Dropdown Box Trigger */}
-              <button
-                type="button"
-                onClick={() => setIsLangDropdownOpen(!isLangDropdownOpen)}
-                className="glass-input w-full rounded-xl py-2.5 px-4 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                style={{
-                  backgroundColor: theme.inputBg,
-                  borderColor: isLangDropdownOpen ? theme.accentColor : (theme.isLight ? "#E5E5E5" : "transparent"),
-                  color: theme.textColorCode
-                }}
-              >
-                <span className="truncate pr-2 font-bold">
-                  {TRANSFORMATION_LANGUAGES.find(l => l.id === transformation)?.label || "Select Language..."}
-                </span>
-                {isLangDropdownOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                )}
-              </button>
-
-              {/* Expandable Tab / Dropdown with Search */}
-              {isLangDropdownOpen && (
-                <div className="space-y-2.5 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                  {/* Search Box for Languages */}
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                    <input
-                      type="text"
-                      placeholder="Search language (e.g. English, Urdu, Spanish, Arabic)..."
-                      value={languageSearchQuery}
-                      onChange={(e) => setLanguageSearchQuery(e.target.value)}
-                      className="glass-input w-full rounded-xl py-2 pl-9 pr-8 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{ backgroundColor: theme.inputBg, borderColor: theme.isLight ? "#E5E5E5" : "transparent", color: theme.textColorCode }}
-                    />
-                    {languageSearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setLanguageSearchQuery("")}
-                        className="absolute right-3 top-2.5 text-[10px] cursor-pointer font-bold"
-                        style={{ color: theme.textColorCode }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  {/* Scrollable Filtered Language List */}
-                  <div className="rounded-xl max-h-[170px] overflow-y-auto p-1.5 space-y-1 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: theme.accentColor }}>
-                    {TRANSFORMATION_LANGUAGES.filter(lang =>
-                      lang.label.toLowerCase().includes(languageSearchQuery.toLowerCase()) ||
-                      lang.name.toLowerCase().includes(languageSearchQuery.toLowerCase()) ||
-                      lang.id.toLowerCase().includes(languageSearchQuery.toLowerCase())
-                    ).map((lang) => {
-                      const isSelected = transformation === lang.id;
-                      return (
-                        <button
-                          key={lang.id}
-                          type="button"
-                          onClick={() => {
-                            setTransformation(lang.id);
-                            setIsLangDropdownOpen(false);
-                          }}
-                          className={`glass-button w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-mono transition-all flex items-center justify-between cursor-pointer border ${
-                            isSelected
-                              ? "font-extrabold shadow-md scale-[1.01]"
-                              : "border-transparent opacity-80 hover:opacity-100"
-                          }`}
-                          style={isSelected ? {
-                            backgroundColor: `${theme.accentColor}25`,
-                            borderColor: theme.accentColor,
-                            color: theme.textColorCode
-                          } : { color: theme.textColorCode }}
-                        >
-                          <span className="truncate pr-2">{lang.label}</span>
-                          {isSelected ? (
-                            <span className="text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm shrink-0" style={{ backgroundColor: theme.accentColor, color: "#ffffff" }}>
-                              ✓ Active
-                            </span>
-                          ) : (
-                            <span className="text-[9px] opacity-60 shrink-0">Select</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    {TRANSFORMATION_LANGUAGES.filter(lang =>
-                      lang.label.toLowerCase().includes(languageSearchQuery.toLowerCase()) ||
-                      lang.name.toLowerCase().includes(languageSearchQuery.toLowerCase()) ||
-                      lang.id.toLowerCase().includes(languageSearchQuery.toLowerCase())
-                    ).length === 0 && (
-                      <div className="text-[10px] text-gray-400 font-mono text-center py-4">
-                        No languages match "{languageSearchQuery}"
-                      </div>
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
+            <LanguageDropdownCard isLangDropdownOpen={isLangDropdownOpen} languageSearchQuery={languageSearchQuery} panelShadow={panelShadow} setIsLangDropdownOpen={setIsLangDropdownOpen} setLanguageSearchQuery={setLanguageSearchQuery} setTransformation={setTransformation} theme={theme} transformation={transformation} />
 
             {/* TARGET AUDIENCE (8-TIER DEMOGRAPHIC ENGINE) */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              {(() => {
-                const activeAudienceObj = TARGET_AUDIENCES.find((a) => a.id === targetAudience) || TARGET_AUDIENCES[0];
-                return (
-                  <>
-                    <div className="flex items-center justify-between gap-2">
-                      <label className="text-xs font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                        <User className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                        Target Audience
-                      </label>
-                      <span
-                        className="text-[10px] font-mono px-2.5 py-0.5 rounded-full font-extrabold shadow-sm shrink-0"
-                        style={{ backgroundColor: `${theme.accentColor}25`, color: theme.textColorCode }}
-                      >
-                        {activeAudienceObj.badge}
-                      </span>
-                    </div>
-
-                    {/* Custom Dropdown Trigger Button */}
-                    <button
-                      id="select-audience"
-                      type="button"
-                      onClick={() => setIsAudienceDropdownOpen(!isAudienceDropdownOpen)}
-                      className="glass-input w-full rounded-xl py-2.5 px-3.5 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                      style={{
-                        backgroundColor: theme.inputBg,
-                        borderColor: isAudienceDropdownOpen ? theme.accentColor : (theme.isLight ? "#E5E5E5" : "transparent"),
-                        color: theme.textColorCode
-                      }}
-                    >
-                      <div className="flex flex-col items-start text-left pr-2 overflow-hidden">
-                        <span className="truncate font-bold w-full">{activeAudienceObj.shortTitle}</span>
-                        <span className="text-[10px] opacity-70 truncate w-full mt-0.5">{activeAudienceObj.styleSummary}</span>
-                      </div>
-                      {isAudienceDropdownOpen ? (
-                        <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                      ) : (
-                        <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                      )}
-                    </button>
-
-                    {/* Expandable 8-Tier Audience Dropdown List */}
-                    {isAudienceDropdownOpen && (
-                      <div className="space-y-2 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                        <div className="rounded-xl max-h-[240px] overflow-y-auto p-1.5 space-y-1.5 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: theme.accentColor }}>
-                          {TARGET_AUDIENCES.map((aud) => {
-                            const isSelected = targetAudience === aud.id;
-                            return (
-                              <button
-                                key={aud.id}
-                                type="button"
-                                onClick={() => {
-                                  setTargetAudience(aud.id);
-                                  setIsAudienceDropdownOpen(false);
-                                }}
-                                className={`glass-button w-full text-left px-3 py-2 rounded-xl text-xs font-mono transition-all flex items-start justify-between gap-2 cursor-pointer border ${
-                                  isSelected
-                                    ? "font-extrabold shadow-md scale-[1.01]"
-                                    : "border-transparent opacity-85 hover:opacity-100"
-                                }`}
-                                style={isSelected ? {
-                                  backgroundColor: `${theme.accentColor}25`,
-                                  borderColor: theme.accentColor,
-                                  color: theme.textColorCode
-                                } : { color: theme.textColorCode }}
-                              >
-                                <div className="space-y-0.5 pr-1 min-w-0">
-                                  <div className="font-bold truncate">{aud.label}</div>
-                                  <div className="text-[10px] opacity-75 leading-snug">{aud.styleSummary}</div>
-                                </div>
-                                <span
-                                  className="text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm shrink-0 mt-0.5"
-                                  style={isSelected ? {
-                                    backgroundColor: theme.accentColor,
-                                    color: "#ffffff"
-                                  } : {
-                                    backgroundColor: `${theme.accentColor}15`,
-                                    color: theme.textColorCode
-                                  }}
-                                >
-                                  {isSelected ? `✓ ${aud.badge}` : aud.badge}
-                                </span>
-                              </button>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
-                  </>
-                );
-              })()}
-            </div>
+            <TargetAudienceCard isAudienceDropdownOpen={isAudienceDropdownOpen} panelShadow={panelShadow} setIsAudienceDropdownOpen={setIsAudienceDropdownOpen} setTargetAudience={setTargetAudience} targetAudience={targetAudience} theme={theme} />
 
             {/* TARGET REGIONS / COUNTRIES */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                  <Globe className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                  Target Regions / Countries
-                </label>
-                <span className="text-[10px] font-mono opacity-80 shrink-0 font-bold" style={{ color: theme.textColorCode }}>
-                  {selectedCountries.length} Selected
-                </span>
-              </div>
-
-              {/* Dropdown Box Trigger */}
-              <button
-                type="button"
-                onClick={() => setIsCountryDropdownOpen(!isCountryDropdownOpen)}
-                className="glass-input w-full rounded-xl py-2.5 px-4 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                style={{
-                  backgroundColor: theme.inputBg,
-                  borderColor: isCountryDropdownOpen ? theme.accentColor : (theme.isLight ? "#E5E5E5" : "transparent"),
-                  color: theme.textColorCode
-                }}
-              >
-                <span className="truncate pr-2 font-bold">
-                  {selectedCountries.length > 0
-                    ? `${selectedCountries.slice(0, 2).join(", ")}${selectedCountries.length > 2 ? ` (+${selectedCountries.length - 2} more)` : ""}`
-                    : "🌐 Global Audience (Select Countries...)"}
-                </span>
-                {isCountryDropdownOpen ? (
-                  <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                ) : (
-                  <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                )}
-              </button>
-
-              {/* Expandable Tab / Dropdown with Search */}
-              {isCountryDropdownOpen && (
-                <div className="space-y-2.5 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                  {/* Search Option */}
-                  <div className="relative">
-                    <Search className="absolute left-3 top-2.5 h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                    <input
-                      type="text"
-                      placeholder="Search countries (e.g. Pakistan, United States)..."
-                      value={countrySearchQuery}
-                      onChange={(e) => setCountrySearchQuery(e.target.value)}
-                      className="glass-input w-full rounded-xl py-2 pl-9 pr-8 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{ backgroundColor: theme.inputBg, borderColor: theme.isLight ? "#E5E5E5" : "transparent", color: theme.textColorCode }}
-                    />
-                    {countrySearchQuery && (
-                      <button
-                        type="button"
-                        onClick={() => setCountrySearchQuery("")}
-                        className="absolute right-3 top-2.5 text-[10px] cursor-pointer font-bold"
-                        style={{ color: theme.textColorCode }}
-                      >
-                        Clear
-                      </button>
-                    )}
-                  </div>
-
-                  {/* List of Countries (Filtered) */}
-                  <div className="rounded-xl max-h-[160px] overflow-y-auto p-1.5 space-y-1 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: theme.accentColor }}>
-                    {ALL_COUNTRIES.filter(country =>
-                      country.toLowerCase().includes(countrySearchQuery.toLowerCase())
-                    ).map((country) => {
-                      const isSelected = selectedCountries.includes(country);
-                      const isPakistan = country.includes("Pakistan");
-                      return (
-                        <button
-                          key={country}
-                          type="button"
-                          onClick={() => {
-                            if (isSelected) {
-                              setSelectedCountries(selectedCountries.filter(c => c !== country));
-                            } else {
-                              setSelectedCountries([...selectedCountries, country]);
-                            }
-                          }}
-                          className={`glass-button w-full text-left px-2.5 py-1.5 rounded-xl text-xs font-mono transition-all flex items-center justify-between cursor-pointer border ${
-                            isSelected
-                              ? "font-extrabold shadow-md scale-[1.01]"
-                              : "border-transparent opacity-80 hover:opacity-100"
-                          }`}
-                          style={isSelected ? {
-                            backgroundColor: isPakistan ? "rgba(16, 185, 129, 0.2)" : `${theme.accentColor}25`,
-                            borderColor: isPakistan ? "#10b981" : theme.accentColor,
-                            color: isPakistan ? "#34d399" : theme.textColorCode
-                          } : { color: theme.textColorCode }}
-                        >
-                          <span className="flex items-center gap-1.5">
-                            {country}
-                            {isPakistan && <span className="text-[10px] px-1 py-0.2 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-500/40">🇵 monolithic</span>}
-                          </span>
-                          {isSelected ? (
-                            <span className="text-[9px] px-2 py-0.5 rounded-full font-bold shadow-sm shrink-0" style={{ backgroundColor: isPakistan ? "#10b981" : theme.accentColor, color: "#ffffff" }}>
-                              ✓ Added
-                            </span>
-                          ) : (
-                            <span className="text-[9px] opacity-60 shrink-0">+ Add</span>
-                          )}
-                        </button>
-                      );
-                    })}
-                    {ALL_COUNTRIES.filter(country =>
-                      country.toLowerCase().includes(countrySearchQuery.toLowerCase())
-                    ).length === 0 && (
-                      <div className="text-[10px] text-gray-500 font-mono text-center py-4">
-                        No countries match your search
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Selected Countries Pills inside expanded tab */}
-                  {selectedCountries.length > 0 && (
-                    <div className="space-y-1.5 pt-1 border-t" style={{ borderColor: `${theme.accentColor}20` }}>
-                      <span className="text-[9px] font-mono text-gray-400 uppercase tracking-wider block">
-                        Selected Regions ({selectedCountries.length}):
-                      </span>
-                      <div className="flex flex-wrap gap-1">
-                        {selectedCountries.map((country) => {
-                          const isPakistan = country.includes("Pakistan");
-                          return (
-                            <span
-                              key={country}
-                              className="inline-flex items-center gap-1 text-[9px] font-mono px-2.5 py-1 rounded-full font-bold animate-fade-in glass-card shadow-md"
-                              style={{
-                                backgroundColor: isPakistan ? "#10b981" : theme.accentColor,
-                                color: "#ffffff"
-                              }}
-                            >
-                              {country}
-                              <button
-                                type="button"
-                                onClick={() => setSelectedCountries(selectedCountries.filter(c => c !== country))}
-                                className="hover:bg-black/30 text-white rounded-full w-3.5 h-3.5 flex items-center justify-center font-black cursor-pointer text-[9px]"
-                              >
-                                ×
-                              </button>
-                            </span>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Done Button */}
-                  <div className="pt-1 flex justify-end">
-                    <button
-                      type="button"
-                      onClick={() => setIsCountryDropdownOpen(false)}
-                      className="text-[10px] font-mono font-bold px-3 py-1 rounded-lg border transition-all cursor-pointer hover:scale-105"
-                      style={{ backgroundColor: `${theme.accentColor}20`, borderColor: theme.accentColor, color: theme.textColorCode }}
-                    >
-                      Done
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Always show small selected pills summary when collapsed */}
-              {!isCountryDropdownOpen && selectedCountries.length > 0 && (
-                <div className="flex flex-wrap gap-1 pt-1">
-                  {selectedCountries.map((country) => {
-                    const isPakistan = country.includes("Pakistan");
-                    return (
-                      <span
-                        key={country}
-                        className="inline-flex items-center gap-1 text-[9px] font-mono px-2.5 py-0.5 rounded-full font-bold glass-card"
-                        style={{
-                          backgroundColor: isPakistan ? "#10b981" : `${theme.accentColor}20`,
-                          borderColor: isPakistan ? "#10b981" : theme.accentColor,
-                          color: isPakistan ? "#ffffff" : theme.textColorCode
-                        }}
-                      >
-                        {country}
-                        <button
-                          type="button"
-                          onClick={() => setSelectedCountries(selectedCountries.filter(c => c !== country))}
-                          className="hover:bg-black/30 text-current rounded-full w-3 h-3 flex items-center justify-center font-black cursor-pointer text-[9px]"
-                        >
-                          ×
-                        </button>
-                      </span>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
+            <TargetRegionsCard countrySearchQuery={countrySearchQuery} isCountryDropdownOpen={isCountryDropdownOpen} panelShadow={panelShadow} selectedCountries={selectedCountries} setCountrySearchQuery={setCountrySearchQuery} setIsCountryDropdownOpen={setIsCountryDropdownOpen} setSelectedCountries={setSelectedCountries} theme={theme} />
 
             {/* SCRIPT LENGTH TYPE & DETAILS */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-4 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div>
-                <label className="text-xs font-mono uppercase tracking-widest block mb-2 font-extrabold" style={{ color: theme.textColorCode }}>
-                  Script Length
-                </label>
-                <div className="space-y-1.5 mb-2">
-                  <span className="text-[10px] font-mono uppercase tracking-wider block opacity-80" style={{ color: theme.textColorCode }}>
-                    Type
-                  </span>
-                  <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl glass-card border" style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}30` }}>
-                    <button
-                      onClick={() => setScriptLengthType("word_count")}
-                      className={`glass-button py-2 px-2 text-[10px] xl:text-xs font-mono transition-all duration-300 border text-center cursor-pointer ${
-                        scriptLengthType === "word_count"
-                          ? "rounded-[17px] font-extrabold shadow-md"
-                          : "hover:opacity-100 opacity-70 rounded-xl"
-                      } hover:scale-102 active:scale-95`}
-                      style={scriptLengthType === "word_count" ? {
-                        backgroundColor: theme.accentColor,
-                        color: "#ffffff",
-                        borderColor: theme.accentColor
-                      } : {
-                        backgroundColor: `${theme.accentColor}10`,
-                        borderColor: `${theme.accentColor}40`,
-                        color: theme.textColorCode
-                      }}
-                    >
-                      ○ By Word Count
-                    </button>
-                    <button
-                      onClick={() => setScriptLengthType("video_duration")}
-                      className={`glass-button py-2 px-2 text-[10px] xl:text-xs font-mono transition-all duration-300 border text-center cursor-pointer ${
-                        scriptLengthType === "video_duration"
-                          ? "rounded-[17px] font-extrabold shadow-md"
-                          : "hover:opacity-100 opacity-70 rounded-xl"
-                      } hover:scale-102 active:scale-95`}
-                      style={scriptLengthType === "video_duration" ? {
-                        backgroundColor: theme.accentColor,
-                        color: "#ffffff",
-                        borderColor: theme.accentColor
-                      } : {
-                        backgroundColor: `${theme.accentColor}10`,
-                        borderColor: `${theme.accentColor}40`,
-                        color: theme.textColorCode
-                      }}
-                    >
-                      ○ By Video Duration
-                    </button>
-                  </div>
-                </div>
-              </div>
-
-              {scriptLengthType === "word_count" ? (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                      Target Word Volume
-                    </label>
-                    <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-lg glass-card border" style={{ borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}>{wordCount} words</span>
-                  </div>
-                  
-                  {/* Pill buttons for presets */}
-                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5">
-                    {[50, 300, 1500, 10000, 20000].map((preset) => (
-                      <button
-                        key={preset}
-                        onClick={() => handleWordPreset(preset)}
-                        className={`glass-button py-1.5 text-[10px] font-mono transition-all duration-300 border cursor-pointer ${
-                          wordCount === preset
-                            ? "rounded-[17px] font-extrabold shadow-md"
-                            : "hover:opacity-100 opacity-70 rounded-xl"
-                        } hover:scale-105 active:scale-95`}
-                        style={wordCount === preset ? {
-                          backgroundColor: theme.accentColor,
-                          color: "#ffffff",
-                          borderColor: theme.accentColor
-                        } : {
-                          backgroundColor: `${theme.accentColor}10`,
-                          borderColor: `${theme.accentColor}40`,
-                          color: theme.textColorCode
-                        }}
-                      >
-                        {preset >= 1000 ? `${preset / 1000}k` : preset} words
-                      </button>
-                    ))}
-                  </div>
-
-                  <div className="space-y-1">
-                    <input
-                      id="input-words-custom"
-                      type="number"
-                      min="10"
-                      max="20000"
-                      value={wordCount || ""}
-                      onChange={(e) => {
-                        const parsed = parseInt(e.target.value, 10);
-                        setWordCount(isNaN(parsed) ? 0 : Math.min(20000, Math.max(0, parsed)));
-                      }}
-                      onBlur={() => setWordCount((prev) => Math.min(20000, Math.max(10, prev || 50)))}
-                      className="glass-input w-full rounded-xl py-2 px-4 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{
-                        backgroundColor: theme.inputBg,
-                        borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                        color: theme.textColorCode
-                      }}
-                      placeholder="Custom word length (e.g. 50)..."
-                    />
-                    <span className="text-[10px] opacity-60 font-mono block" style={{ color: theme.textColorCode }}>
-                      Volume is adjustable from 10 to 20,000 words (strictly enforced).
-                    </span>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                      Video Duration (Minutes)
-                    </label>
-                    <span className="text-xs font-mono font-bold px-2.5 py-0.5 rounded-lg glass-card border" style={{ borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}>~{Math.round(videoDuration * 145)} words</span>
-                  </div>
-
-                  <div className="space-y-1">
-                    <input
-                      id="input-duration"
-                      type="number"
-                      min="1"
-                      max="120"
-                      value={videoDuration}
-                      onChange={(e) => setVideoDuration(Math.max(1, parseInt(e.target.value) || 1))}
-                      className="glass-input w-full rounded-xl py-2.5 px-4 text-xs font-mono transition-all duration-300 focus:outline-none"
-                      style={{
-                        backgroundColor: theme.inputBg,
-                        borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                        color: theme.textColorCode
-                      }}
-                      placeholder="e.g., 15"
-                    />
-                    <span className="text-[10px] opacity-60 font-mono block" style={{ color: theme.textColorCode }}>
-                      Converts to words at approximately 140–150 words per minute.
-                    </span>
-                  </div>
-                </div>
-              )}
-            </div>
+            <ScriptLengthCard handleWordPreset={handleWordPreset} panelShadow={panelShadow} scriptLengthType={scriptLengthType} setScriptLengthType={setScriptLengthType} setVideoDuration={setVideoDuration} setWordCount={setWordCount} theme={theme} videoDuration={videoDuration} wordCount={wordCount} />
 
             {/* GREETINGS PREFIX / BEGINNING - ASSALAMU ALAIKUM FIRST */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="flex justify-between items-center">
-                <label className="text-xs font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                  Greeting
-                </label>
-                <span className="text-[10px] font-mono uppercase tracking-wider block opacity-85" style={{ color: theme.textColorCode }}>
-                  Prefix
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {["Asslamoalaikum", "Adaab", "Namaste", "Greetings", "Welcome", "None"].map((p) => (
-                  <button
-                    key={p}
-                    onClick={() => handleGreetingsPreset(p)}
-                    className={`glass-button py-1.5 px-2 text-[9px] font-mono transition-all duration-300 border truncate cursor-pointer ${
-                      greetingsPrefix === p
-                        ? "rounded-[17px] font-extrabold shadow-md"
-                        : "hover:opacity-100 opacity-70 rounded-xl"
-                    } hover:scale-102 active:scale-95`}
-                    title={p}
-                    style={greetingsPrefix === p ? {
-                      backgroundColor: theme.accentColor,
-                      color: "#ffffff",
-                      borderColor: theme.accentColor
-                    } : {
-                      backgroundColor: `${theme.accentColor}10`,
-                      borderColor: `${theme.accentColor}40`,
-                      color: theme.textColorCode
-                    }}
-                  >
-                    {p}
-                  </button>
-                ))}
-              </div>
-              <input
-                id="input-greeting-custom"
-                type="text"
-                value={greetingsPrefix}
-                onChange={(e) => setGreetingsPrefix(e.target.value)}
-                className="glass-input w-full rounded-xl py-2 px-4 text-xs font-mono transition-all duration-300 focus:outline-none"
-                style={{
-                  backgroundColor: theme.inputBg,
-                  borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                  color: theme.textColorCode
-                }}
-                placeholder="Custom greeting prefix..."
-              />
-            </div>
+            <GreetingsPrefixCard greetingsPrefix={greetingsPrefix} handleGreetingsPreset={handleGreetingsPreset} panelShadow={panelShadow} setGreetingsPrefix={setGreetingsPrefix} theme={theme} />
 
             {/* CUSTOM HOOK & STRUCTURING - DEFAULT WHAT DO YOU KNOW? */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-3 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <label className="text-xs font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                    Custom Hook Input
-                  </label>
-                  {!includeHooksBodyConclusion && (
-                    <span className="text-[9px] font-mono px-1.5 py-0.5 rounded border opacity-75" style={{ borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}>
-                      OFF
-                    </span>
-                  )}
-                </div>
-                <input
-                  id="input-custom-hook"
-                  type="text"
-                  value={customHook}
-                  onChange={(e) => setCustomHook(e.target.value)}
-                  disabled={!includeHooksBodyConclusion}
-                  className="glass-input w-full rounded-xl py-2 px-4 text-xs font-mono transition-all duration-300 focus:outline-none disabled:opacity-45"
-                  style={{
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                    color: theme.textColorCode
-                  }}
-                  placeholder="e.g. What do you know?..."
-                />
-                {!includeHooksBodyConclusion && (
-                  <span className="text-[10px] opacity-65 font-mono block" style={{ color: theme.textColorCode }}>
-                    Hooks disabled while toggle below is OFF.
-                  </span>
-                )}
-              </div>
-
-              <div className="flex items-center justify-between pt-2.5 border-t" style={{ borderColor: `${theme.accentColor}30` }}>
-                <div className="space-y-0.5 pr-2">
-                  <span className="text-xs font-semibold block font-extrabold" style={{ color: theme.textColorCode }}>
-                    Include Hooks, Body &amp; Conclusion
-                  </span>
-                  <span className="text-[10px] opacity-65 font-mono block" style={{ color: theme.textColorCode }}>
-                    {includeHooksBodyConclusion ? "ON · Hook → Body → Conclusion structure" : "OFF · Continuous body narration only"}
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={includeHooksBodyConclusion}
-                  id="toggle-hooks-structure"
-                  onClick={() => setIncludeHooksBodyConclusion((prev) => !prev)}
-                  className="glass-button w-12 h-6 rounded-xl p-1 transition-all duration-300 hover:scale-105 border cursor-pointer shrink-0 flex items-center"
-                  style={{
-                    backgroundColor: includeHooksBodyConclusion ? theme.accentColor : "rgba(120,120,120,0.28)",
-                    borderColor: includeHooksBodyConclusion ? theme.accentColor : "rgba(120,120,120,0.45)"
-                  }}
-                  title={includeHooksBodyConclusion ? "Disable Hooks, Body & Conclusion" : "Enable Hooks, Body & Conclusion"}
-                >
-                  <div
-                    className={`w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform ${
-                      includeHooksBodyConclusion ? "translate-x-5" : "translate-x-0"
-                    }`}
-                    style={{ backgroundColor: "#ffffff" }}
-                  />
-                </button>
-              </div>
-
-              {/* Added line at the bottom of the "Custom Hook Input" */}
-              <div className="border-t pt-1 mt-2" style={{ borderColor: `${theme.accentColor}30` }} />
-            </div>
+            <CustomHookCard customHook={customHook} includeHooksBodyConclusion={includeHooksBodyConclusion} panelShadow={panelShadow} setCustomHook={setCustomHook} setIncludeHooksBodyConclusion={setIncludeHooksBodyConclusion} theme={theme} />
 
             {/* Added line right under the Custom Hook Input div */}
             <div className="border-b my-4" style={{ borderColor: `${theme.accentColor}20` }} />
 
             {/* MOVED: YouTube and social media growth strategist */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-4 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="border-b pb-2 flex items-center justify-between" style={{ borderColor: `${theme.accentColor}30` }}>
-                <span className="text-xs font-mono uppercase tracking-wider block font-extrabold" style={{ color: theme.textColorCode }}>
-                  YouTube and social media growth strategist
-                </span>
-                <Sparkle className="h-4 w-4 animate-spin" style={{ animationDuration: '8s', color: theme.accentColor }} />
-              </div>
-
-              <p className="text-[10px] opacity-80 font-mono leading-relaxed" style={{ color: theme.textColorCode }}>
-                Toggle metadata elements to include in the CTR generation stream. Click elements to scroll to their output blocks.
-              </p>
-
-              <div className="space-y-2.5">
-                {/* Toggle Title */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => scrollToSection("ctr-section-title")}
-                    className="text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 font-sans hover:opacity-80"
-                    style={{ color: theme.textColorCode }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
-                    Title Option
-                  </button>
-                  <button
-                    onClick={() => setToggleTitle(!toggleTitle)}
-                    className="glass-button w-10 h-5.5 rounded-xl p-0.5 transition-all duration-300 cursor-pointer border"
-                    style={{ backgroundColor: toggleTitle ? theme.accentColor : "rgba(120,120,120,0.2)", borderColor: toggleTitle ? theme.accentColor : "transparent" }}
-                  >
-                    <div className="w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform"
-                      style={{
-                        backgroundColor: theme.isLight && toggleTitle ? "#ffffff" : "#000000",
-                        transform: toggleTitle ? "translateX(1.125rem)" : "translateX(0)"
-                      }}
-                    />
-                  </button>
-                </div>
-
-                {/* Toggle Description */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => scrollToSection("ctr-section-description")}
-                    className="text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 font-sans hover:opacity-80"
-                    style={{ color: theme.textColorCode }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
-                    SEO Description
-                  </button>
-                  <button
-                    onClick={() => setToggleDescription(!toggleDescription)}
-                    className="glass-button w-10 h-5.5 rounded-xl p-0.5 transition-all duration-300 cursor-pointer border"
-                    style={{ backgroundColor: toggleDescription ? theme.accentColor : "rgba(120,120,120,0.2)", borderColor: toggleDescription ? theme.accentColor : "transparent" }}
-                  >
-                    <div className="w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform"
-                      style={{
-                        backgroundColor: theme.isLight && toggleDescription ? "#ffffff" : "#000000",
-                        transform: toggleDescription ? "translateX(1.125rem)" : "translateX(0)"
-                      }}
-                    />
-                  </button>
-                </div>
-
-                {/* Toggle Timestamps */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => scrollToSection("ctr-section-timestamps")}
-                    className="text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 font-sans hover:opacity-80"
-                    style={{ color: theme.textColorCode }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
-                    Chronological Timestamps
-                  </button>
-                  <button
-                    onClick={() => setToggleTimestamps(!toggleTimestamps)}
-                    className="glass-button w-10 h-5.5 rounded-xl p-0.5 transition-all duration-300 cursor-pointer border"
-                    style={{ backgroundColor: toggleTimestamps ? theme.accentColor : "rgba(120,120,120,0.2)", borderColor: toggleTimestamps ? theme.accentColor : "transparent" }}
-                  >
-                    <div className="w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform"
-                      style={{
-                        backgroundColor: theme.isLight && toggleTimestamps ? "#ffffff" : "#000000",
-                        transform: toggleTimestamps ? "translateX(1.125rem)" : "translateX(0)"
-                      }}
-                    />
-                  </button>
-                </div>
-
-                {/* Video Duration Input for Timestamps */}
-                {toggleTimestamps && (
-                  <div className="pl-4 py-1 border-l space-y-1" style={{ borderColor: `${theme.accentColor}30` }}>
-                    <label className="text-[9px] font-mono opacity-80 block" style={{ color: theme.textColorCode }}>TIME ESTIMATOR (DURATION):</label>
-                    <input
-                      type="text"
-                      value={ytVideoDuration}
-                      onChange={(e) => setYtVideoDuration(e.target.value)}
-                      placeholder="e.g. 10:00 or 15:30"
-                      className="glass-input w-full rounded-lg py-1 px-2.5 text-xs font-mono focus:outline-none"
-                      style={{
-                        backgroundColor: theme.inputBg,
-                        borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                        color: theme.textColorCode
-                      }}
-                    />
-                  </div>
-                )}
-
-                {/* Toggle Hashtags */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => scrollToSection("ctr-section-hashtags")}
-                    className="text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 font-sans hover:opacity-80"
-                    style={{ color: theme.textColorCode }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
-                    Hashtags
-                  </button>
-                  <button
-                    onClick={() => setToggleHashtags(!toggleHashtags)}
-                    className="glass-button w-10 h-5.5 rounded-xl p-0.5 transition-all duration-300 cursor-pointer border"
-                    style={{ backgroundColor: toggleHashtags ? theme.accentColor : "rgba(120,120,120,0.2)", borderColor: toggleHashtags ? theme.accentColor : "transparent" }}
-                  >
-                    <div className="w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform"
-                      style={{
-                        backgroundColor: theme.isLight && toggleHashtags ? "#ffffff" : "#000000",
-                        transform: toggleHashtags ? "translateX(1.125rem)" : "translateX(0)"
-                      }}
-                    />
-                  </button>
-                </div>
-
-                {/* Toggle Tags */}
-                <div className="flex items-center justify-between">
-                  <button
-                    onClick={() => scrollToSection("ctr-section-tags")}
-                    className="text-xs font-semibold cursor-pointer transition-colors flex items-center gap-1.5 font-sans hover:opacity-80"
-                    style={{ color: theme.textColorCode }}
-                  >
-                    <span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: theme.accentColor }} />
-                    SEO Keywords Tags
-                  </button>
-                  <button
-                    onClick={() => setToggleTags(!toggleTags)}
-                    className="glass-button w-10 h-5.5 rounded-xl p-0.5 transition-all duration-300 cursor-pointer border"
-                    style={{ backgroundColor: toggleTags ? theme.accentColor : "rgba(120,120,120,0.2)", borderColor: toggleTags ? theme.accentColor : "transparent" }}
-                  >
-                    <div className="w-4 h-4 rounded-xl shadow-md transition-all duration-300 transform"
-                      style={{
-                        backgroundColor: theme.isLight && toggleTags ? "#ffffff" : "#000000",
-                        transform: toggleTags ? "translateX(1.125rem)" : "translateX(0)"
-                      }}
-                    />
-                  </button>
-                </div>
-              </div>
-            </div>
+            <YoutubeStrategistCard panelShadow={panelShadow} scrollToSection={scrollToSection} setToggleDescription={setToggleDescription} setToggleHashtags={setToggleHashtags} setToggleTags={setToggleTags} setToggleTimestamps={setToggleTimestamps} setToggleTitle={setToggleTitle} setYtVideoDuration={setYtVideoDuration} theme={theme} toggleDescription={toggleDescription} toggleHashtags={toggleHashtags} toggleTags={toggleTags} toggleTimestamps={toggleTimestamps} toggleTitle={toggleTitle} ytVideoDuration={ytVideoDuration} />
 
             {/* MOVED: thumbnail director and Tagline */}
-            <div className="glass-card p-4 rounded-2xl backdrop-blur-none space-y-4 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
-              <div className="border-b pb-2 flex items-center justify-between" style={{ borderColor: `${theme.accentColor}30` }}>
-                <span className="text-xs font-mono uppercase tracking-wider block font-extrabold" style={{ color: theme.textColorCode }}>
-                  thumbnail director & Tagline
-                </span>
-              </div>
-
-              {/* Transformation Option Language Searchable Dropdown */}
-              <div className="space-y-2">
-                <div className="flex items-center justify-between">
-                  <label className="text-[10px] font-mono uppercase tracking-widest flex items-center gap-1.5 font-extrabold" style={{ color: theme.textColorCode }}>
-                    <Globe className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                    Transformation Option
-                  </label>
-                  <span className="text-[9px] font-mono px-2 py-0.5 rounded-full font-extrabold shadow-sm shrink-0 truncate max-w-[130px]" style={{ backgroundColor: `${theme.accentColor}25`, color: theme.textColorCode }}>
-                    {TRANSFORMATION_LANGUAGES.find(l => l.id === thumbTransformation)?.name || "Language"}
-                  </span>
-                </div>
-
-                {/* Dropdown Trigger Button */}
-                <button
-                  type="button"
-                  onClick={() => setIsThumbLangDropdownOpen(!isThumbLangDropdownOpen)}
-                  className="glass-input w-full rounded-xl py-2 px-3 text-xs font-mono cursor-pointer transition-all duration-300 flex items-center justify-between focus:outline-none border hover:border-white/40"
-                  style={{
-                    backgroundColor: theme.inputBg,
-                    borderColor: isThumbLangDropdownOpen ? theme.accentColor : `${theme.accentColor}40`,
-                    color: theme.textColorCode
-                  }}
-                >
-                  <span className="truncate pr-2 font-bold text-left">
-                    {TRANSFORMATION_LANGUAGES.find(l => l.id === thumbTransformation)?.label || "Select Language..."}
-                  </span>
-                  {isThumbLangDropdownOpen ? (
-                    <ChevronUp className="h-4 w-4 shrink-0" style={{ color: theme.accentColor }} />
-                  ) : (
-                    <ChevronDown className="h-4 w-4 shrink-0 opacity-70" style={{ color: theme.textColorCode }} />
-                  )}
-                </button>
-
-                {/* Expandable Searchable Dropdown Menu */}
-                {isThumbLangDropdownOpen && (
-                  <div className="space-y-2 pt-2 border-t animate-fade-in" style={{ borderColor: `${theme.accentColor}25` }}>
-                    {/* Search Input */}
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-                      <input
-                        type="text"
-                        placeholder="Search language (e.g. English, Urdu, Hindi, Arabic)..."
-                        value={thumbLangSearchQuery}
-                        onChange={(e) => setThumbLangSearchQuery(e.target.value)}
-                        className="glass-input w-full rounded-xl py-1.5 pl-8 pr-7 text-xs font-mono transition-all duration-300 focus:outline-none"
-                        style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}30`, color: theme.textColorCode }}
-                      />
-                      {thumbLangSearchQuery && (
-                        <button
-                          type="button"
-                          onClick={() => setThumbLangSearchQuery("")}
-                          className="absolute right-2.5 top-2 text-[10px] cursor-pointer font-bold"
-                          style={{ color: theme.textColorCode }}
-                        >
-                          Clear
-                        </button>
-                      )}
-                    </div>
-
-                    {/* Scrollable Language List */}
-                    <div className="rounded-xl max-h-[160px] overflow-y-auto p-1.5 space-y-1 scrollbar-thin border glass-card" style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}40` }}>
-                      {TRANSFORMATION_LANGUAGES.filter(lang =>
-                        lang.label.toLowerCase().includes(thumbLangSearchQuery.toLowerCase()) ||
-                        lang.name.toLowerCase().includes(thumbLangSearchQuery.toLowerCase()) ||
-                        lang.id.toLowerCase().includes(thumbLangSearchQuery.toLowerCase())
-                      ).map((lang) => {
-                        const isSelected = thumbTransformation === lang.id;
-                        return (
-                          <button
-                            key={lang.id}
-                            type="button"
-                            onClick={() => {
-                              setThumbTransformation(lang.id);
-                              setIsThumbLangDropdownOpen(false);
-                            }}
-                            className={`glass-button w-full text-left px-2 py-1.5 rounded-xl text-xs font-mono transition-all flex items-center justify-between cursor-pointer border ${
-                              isSelected
-                                ? "font-extrabold shadow-md scale-[1.01]"
-                                : "border-transparent opacity-80 hover:opacity-100"
-                            }`}
-                            style={isSelected ? {
-                              backgroundColor: `${theme.accentColor}25`,
-                              borderColor: theme.accentColor,
-                              color: theme.textColorCode
-                            } : { color: theme.textColorCode }}
-                          >
-                            <span className="truncate pr-2">{lang.label}</span>
-                            {isSelected ? (
-                              <span className="text-[9px] px-1.5 py-0.5 rounded-full font-bold shadow-sm shrink-0" style={{ backgroundColor: theme.accentColor, color: "#ffffff" }}>
-                                ✓ Active
-                              </span>
-                            ) : (
-                              <span className="text-[9px] opacity-60 shrink-0">Select</span>
-                            )}
-                          </button>
-                        );
-                      })}
-                      {TRANSFORMATION_LANGUAGES.filter(lang =>
-                        lang.label.toLowerCase().includes(thumbLangSearchQuery.toLowerCase()) ||
-                        lang.name.toLowerCase().includes(thumbLangSearchQuery.toLowerCase()) ||
-                        lang.id.toLowerCase().includes(thumbLangSearchQuery.toLowerCase())
-                      ).length === 0 && (
-                        <div className="text-[10px] text-gray-400 font-mono text-center py-3">
-                          No languages match "{thumbLangSearchQuery}"
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Niche dropdown synced with Domain */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase tracking-widest block opacity-75" style={{ color: theme.textColorCode }}>
-                  Target Niche (Synced)
-                </label>
-                <select
-                  value={topicNiche}
-                  onChange={(e) => setTopicNiche(e.target.value)}
-                  className="glass-input w-full rounded-xl py-1.5 px-3 text-xs font-mono cursor-pointer focus:outline-none"
-                  style={{
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                    color: theme.textColorCode
-                  }}
-                >
-                  {CATEGORIES.map((cat) => (
-                    <option key={cat} value={cat} style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>{cat}</option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Optional Headline input */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase tracking-widest block opacity-75" style={{ color: theme.textColorCode }}>
-                  Prompt text Headline (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={thumbHeadline}
-                  onChange={(e) => setThumbHeadline(e.target.value)}
-                  placeholder="e.g. SECRET REVEALED"
-                  className="glass-input w-full rounded-xl py-1.5 px-3 text-xs font-mono focus:outline-none"
-                  style={{
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                    color: theme.textColorCode
-                  }}
-                />
-              </div>
-
-              {/* Optional Small Tagline input */}
-              <div className="space-y-1">
-                <label className="text-[10px] font-mono uppercase tracking-widest block opacity-75" style={{ color: theme.textColorCode }}>
-                  Prompt Small Tagline (Optional)
-                </label>
-                <input
-                  type="text"
-                  value={thumbSmallTagline}
-                  onChange={(e) => setThumbSmallTagline(e.target.value)}
-                  placeholder="e.g. 99% of people miss this"
-                  className="glass-input w-full rounded-xl py-1.5 px-3 text-xs font-mono focus:outline-none"
-                  style={{
-                    backgroundColor: theme.inputBg,
-                    borderColor: theme.isLight ? "#E5E5E5" : "transparent",
-                    color: theme.textColorCode
-                  }}
-                />
-              </div>
-
-              {/* Background Color tab/label */}
-              <div className="space-y-2 border-t pt-3" style={{ borderColor: `${theme.accentColor}30` }}>
-                <label className="text-[10px] font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                  🎨 Thumbnail Background Color & Gradient
-                </label>
-                
-                {/* Background Selector Type Tabs */}
-                <div className="grid grid-cols-3 gap-1 p-1 rounded-2xl border glass-card" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}20` }}>
-                  {(["preset", "custom_solid", "custom_gradient"] as const).map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setBgType(type)}
-                      className={`glass-button py-1.5 px-1.5 text-[9px] font-mono font-extrabold transition-all duration-300 rounded-xl cursor-pointer border ${
-                        bgType === type ? "shadow-md scale-100" : "border-transparent opacity-70"
-                      }`}
-                      style={bgType === type ? {
-                        backgroundColor: theme.accentColor,
-                        color: "#ffffff",
-                        borderColor: theme.accentColor
-                      } : {
-                        color: theme.textColorCode
-                      }}
-                    >
-                      {type === "preset" ? "PRESET" : type === "custom_solid" ? "SOLID" : "GRADIENT"}
-                    </button>
-                  ))}
-                </div>
-
-                {/* Render corresponding inputs based on bgType */}
-                {bgType === "preset" && (
-                  <select
-                    value={thumbBgColor}
-                    onChange={(e) => setThumbBgColor(e.target.value)}
-                    className="glass-input w-full rounded-xl py-1.5 px-3 text-xs font-mono cursor-pointer focus:outline-none"
-                    style={{
-                      backgroundColor: theme.inputBg,
-                      borderColor: theme.accentColor,
-                      borderWidth: "1px",
-                      borderStyle: "solid",
-                      color: theme.textColorCode
-                    }}
-                  >
-                    <option value="Dark Green & Black" style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>Dark Green & Black</option>
-                    <option value="Neon Green & Deep Charcoal" style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>Neon Green & Deep Charcoal</option>
-                    <option value="Neon Blue & Dark Purple" style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>Neon Blue & Dark Purple</option>
-                    <option value="Sunset Orange & Crimson" style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>Sunset Orange & Crimson</option>
-                    <option value="Neon Red & Charcoal" style={{ backgroundColor: theme.inputBg, color: theme.textColorCode }}>Neon Red & Charcoal</option>
-                  </select>
-                )}
-
-                {bgType === "custom_solid" && (
-                  <div className="flex items-center gap-3 p-2 rounded-xl border glass-card" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}25` }}>
-                    <div className="relative w-8 h-8 rounded-lg overflow-hidden shrink-0 border" style={{ borderColor: `${theme.accentColor}40` }}>
-                      <input
-                        type="color"
-                        value={customBgSolid}
-                        onChange={(e) => setCustomBgSolid(e.target.value)}
-                        className="absolute inset-0 w-full h-full scale-150 cursor-pointer border-0 p-0 bg-transparent"
-                      />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <span className="text-[8px] font-mono uppercase tracking-wider block opacity-70" style={{ color: theme.textColorCode }}>Background Color</span>
-                      <span className="text-xs font-mono font-bold" style={{ color: theme.textColorCode }}>{customBgSolid}</span>
-                    </div>
-                  </div>
-                )}
-
-                {bgType === "custom_gradient" && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl border glass-card" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}25` }}>
-                        <input
-                          type="color"
-                          value={customBgGrad1}
-                          onChange={(e) => setCustomBgGrad1(e.target.value)}
-                          className="w-6 h-6 rounded cursor-pointer p-0 border-0 bg-transparent shrink-0"
-                        />
-                        <div className="overflow-hidden">
-                          <span className="text-[8px] font-mono block truncate opacity-70" style={{ color: theme.textColorCode }}>Color A</span>
-                          <span className="text-[9px] font-mono font-semibold block" style={{ color: theme.textColorCode }}>{customBgGrad1}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl border glass-card" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}25` }}>
-                        <input
-                          type="color"
-                          value={customBgGrad2}
-                          onChange={(e) => setCustomBgGrad2(e.target.value)}
-                          className="w-6 h-6 rounded cursor-pointer p-0 border-0 bg-transparent shrink-0"
-                        />
-                        <div className="overflow-hidden">
-                          <span className="text-[8px] font-mono block truncate opacity-70" style={{ color: theme.textColorCode }}>Color B</span>
-                          <span className="text-[9px] font-mono font-semibold block" style={{ color: theme.textColorCode }}>{customBgGrad2}</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {/* Live preview gradient bar */}
-                    <div
-                      className="h-5 rounded-lg border shadow-inner"
-                      style={{
-                        background: `linear-gradient(to right, ${customBgGrad1}, ${customBgGrad2})`,
-                        borderColor: `${theme.accentColor}30`
-                      }}
-                      title="Live Gradient Preview"
-                    />
-                  </div>
-                )}
-              </div>
-
-              {/* Text Color tab/label */}
-              <div className="space-y-2 border-t pt-3" style={{ borderColor: `${theme.accentColor}30` }}>
-                <label className="text-[10px] font-mono uppercase tracking-widest block font-extrabold" style={{ color: theme.textColorCode }}>
-                  ✍️ Thumbnail Text Color Overlay
-                </label>
-                
-                {/* Text Selector Type Tabs */}
-                <div className="grid grid-cols-2 gap-1 p-1 rounded-2xl border glass-card" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}20` }}>
-                  {(["preset", "custom"] as const).map((type) => (
-                    <button
-                      key={type}
-                      type="button"
-                      onClick={() => setTextType(type)}
-                      className={`glass-button py-1.5 px-1.5 text-[9px] font-mono font-extrabold transition-all duration-300 rounded-xl cursor-pointer border ${
-                        textType === type ? "shadow-md scale-100" : "border-transparent opacity-70"
-                      }`}
-                      style={textType === type ? {
-                        backgroundColor: theme.accentColor,
-                        color: "#ffffff",
-                        borderColor: theme.accentColor
-                      } : {
-                        color: theme.textColorCode
-                      }}
-                    >
-                      {type === "preset" ? "PRESETS" : "CUSTOM COLOR"}
-                    </button>
-                  ))}
-                </div>
-
-                {textType === "preset" && (
-                  <div className="grid grid-cols-2 gap-2">
-                    {[
-                      { name: "Neon Green (#00FF01) & White", label: "Neon Green/White" },
-                      { name: "Golden Yellow (#FFD700) & White", label: "Gold Yellow/White" }
-                    ].map((item) => (
-                      <button
-                        key={item.name}
-                        onClick={() => setThumbTextColor(item.name)}
-                        className={`py-1 px-1.5 text-[9px] font-mono border text-center cursor-pointer transition-all`}
-                        style={thumbTextColor === item.name ? {
-                          backgroundColor: theme.accentColor,
-                          color: "#ffffff",
-                          borderColor: theme.accentColor,
-                          borderRadius: "17px",
-                          fontWeight: "bold"
-                        } : {
-                          backgroundColor: `${theme.accentColor}08`,
-                          borderColor: `${theme.accentColor}20`,
-                          color: theme.textColorCode,
-                          borderRadius: "12px",
-                          opacity: 0.75
-                        }}
-                        type="button"
-                      >
-                        {item.label}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
-                {textType === "custom" && (
-                  <div className="space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl border" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}20` }}>
-                        <input
-                          type="color"
-                          value={customTextCol1}
-                          onChange={(e) => setCustomTextCol1(e.target.value)}
-                          className="w-6 h-6 rounded cursor-pointer p-0 border-0 bg-transparent shrink-0"
-                        />
-                        <div className="overflow-hidden">
-                          <span className="text-[8px] font-mono block truncate opacity-70" style={{ color: theme.textColorCode }}>Primary Text</span>
-                          <span className="text-[9px] font-mono font-semibold block" style={{ color: theme.textColorCode }}>{customTextCol1}</span>
-                        </div>
-                      </div>
-                      <div className="flex items-center gap-2 p-1.5 rounded-xl border" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}20` }}>
-                        <input
-                          type="color"
-                          value={customTextCol2}
-                          onChange={(e) => setCustomTextCol2(e.target.value)}
-                          className="w-6 h-6 rounded cursor-pointer p-0 border-0 bg-transparent shrink-0"
-                        />
-                        <div className="overflow-hidden">
-                          <span className="text-[8px] font-mono block truncate opacity-70" style={{ color: theme.textColorCode }}>Accent/Shadow</span>
-                          <span className="text-[9px] font-mono font-semibold block" style={{ color: theme.textColorCode }}>{customTextCol2}</span>
-                        </div>
-                      </div>
-                    </div>
-                    
-                    {/* Custom Color Palette Swatches */}
-                    <div className="space-y-1 pt-1.5">
-                      <span className="text-[8px] font-mono uppercase tracking-wider block opacity-75" style={{ color: theme.textColorCode }}>
-                        Quick Custom Palette Swatches:
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5">
-                        {[
-                          { primary: "#00E5FF", accent: "#FFFFFF", label: "Blue Highlight & White" },
-                          { primary: "#00FF01", accent: "#E5E7EB", label: "Neon Green & Silver" },
-                          { primary: "#FFD700", accent: "#F3F4F6", label: "Golden Yellow & Light Grey" },
-                          { primary: "#FF5722", accent: "#FEF3C7", label: "Sunset Orange & Cream" },
-                          { primary: "#FF2E93", accent: "#F9FAFB", label: "Electric Pink & Cool White" },
-                          { primary: "#A855F7", accent: "#FFFFFF", label: "Vivid Purple & Pure White" }
-                        ].map((swatch, idx) => {
-                          const isSelected = customTextCol1 === swatch.primary && customTextCol2 === swatch.accent;
-                          return (
-                            <button
-                              key={idx}
-                              type="button"
-                              onClick={() => {
-                                setCustomTextCol1(swatch.primary);
-                                setCustomTextCol2(swatch.accent);
-                              }}
-                              className="p-1 rounded border transition-all text-left flex items-center gap-1.5 cursor-pointer text-[8px] font-mono"
-                              style={isSelected ? {
-                                borderColor: theme.accentColor,
-                                backgroundColor: `${theme.accentColor}12`,
-                                color: theme.textColorCode
-                              } : {
-                                borderColor: `${theme.accentColor}15`,
-                                color: theme.textColorCode,
-                                opacity: 0.75
-                              }}
-                            >
-                              <span className="flex gap-0.5 shrink-0">
-                                <span style={{ backgroundColor: swatch.primary }} className="w-2.5 h-2.5 rounded-full border border-black/35" />
-                                <span style={{ backgroundColor: swatch.accent }} className="w-2.5 h-2.5 rounded-full border border-black/35" />
-                              </span>
-                              <span className="truncate">{swatch.label}</span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
- 
-                    {/* Live Preview Text Overlay */}
-                    <div className="py-1.5 px-3 rounded-lg border text-center" style={{ backgroundColor: `${theme.accentColor}05`, borderColor: `${theme.accentColor}20` }}>
-                      <span className="text-[8px] font-mono block mb-1 opacity-70" style={{ color: theme.textColorCode }}>Live Text Color Contrast Preview:</span>
-                      <span style={{ color: customTextCol1 }} className="text-xs font-black">Main Headline (Primary Blue/Highlight)</span>
-                      {" "}
-                      <span style={{ color: customTextCol2 }} className="text-[10px] font-medium">Tagline (Accent/Secondary)</span>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
+            <ThumbnailDirectorCard bgType={bgType} customBgGrad1={customBgGrad1} customBgGrad2={customBgGrad2} customBgSolid={customBgSolid} customTextCol1={customTextCol1} customTextCol2={customTextCol2} isThumbLangDropdownOpen={isThumbLangDropdownOpen} panelShadow={panelShadow} setBgType={setBgType} setCustomBgGrad1={setCustomBgGrad1} setCustomBgGrad2={setCustomBgGrad2} setCustomBgSolid={setCustomBgSolid} setCustomTextCol1={setCustomTextCol1} setCustomTextCol2={setCustomTextCol2} setIsThumbLangDropdownOpen={setIsThumbLangDropdownOpen} setTextType={setTextType} setThumbBgColor={setThumbBgColor} setThumbHeadline={setThumbHeadline} setThumbLangSearchQuery={setThumbLangSearchQuery} setThumbSmallTagline={setThumbSmallTagline} setThumbTextColor={setThumbTextColor} setThumbTransformation={setThumbTransformation} setTopicNiche={setTopicNiche} textType={textType} theme={theme} thumbBgColor={thumbBgColor} thumbHeadline={thumbHeadline} thumbLangSearchQuery={thumbLangSearchQuery} thumbSmallTagline={thumbSmallTagline} thumbTextColor={thumbTextColor} thumbTransformation={thumbTransformation} topicNiche={topicNiche} />
 
           </div>
 
@@ -3240,7 +1615,7 @@ export default function App() {
                           className="glass-input w-full rounded-xl py-2 pl-4 pr-10 text-xs font-mono focus:outline-none transition-all duration-300"
                           style={{
                             backgroundColor: theme.inputBg,
-                            borderColor: theme.isLight ? "#E5E5E5" : "transparent",
+                            borderColor: theme.isLight ? "#E2E5EB" : "transparent",
                             color: theme.textColorCode
                           }}
                         />
@@ -3251,7 +1626,7 @@ export default function App() {
                             <button
                               type="button"
                               onClick={stopSpeechToText}
-                              className={`glass-button p-1 rounded-lg bg-red-950/40 border border-red-900/40 hover:bg-red-900 hover:text-white transition-all cursor-pointer ${theme.isLight ? "text-[#000000]" : "text-white"}`}
+                              className={`glass-button p-1 rounded-lg bg-red-950/40 border border-red-900/40 hover:bg-red-900 hover:text-white transition-all cursor-pointer ${theme.isLight ? "text-[#111827]" : "text-white"}`}
                               title="Stop listening"
                              aria-label="Stop listening">
                               <MicOff className="h-3.5 w-3.5 animate-pulse" />
@@ -3324,7 +1699,7 @@ export default function App() {
                         className="glass-input w-full rounded-xl py-2 px-4 text-xs font-mono focus:outline-none transition-all duration-300"
                         style={{
                           backgroundColor: theme.inputBg,
-                          borderColor: theme.isLight ? "#E5E5E5" : "transparent",
+                          borderColor: theme.isLight ? "#E2E5EB" : "transparent",
                           color: theme.textColorCode
                         }}
                       />
@@ -3424,7 +1799,7 @@ export default function App() {
                     <input
                       type="file"
                       id="file-source-upload"
-                      accept=".txt,.pdf"
+                      accept=".txt,.md,.pdf,.docx"
                       onChange={handleFileUpload}
                       className="hidden"
                     />
@@ -3437,7 +1812,7 @@ export default function App() {
                       </div>
                       <div>
                         <p className="text-xs font-mono font-semibold" style={{ color: theme.textColorCode }}>Click or Drag & Drop File</p>
-                        <p className="text-[10px] font-mono opacity-70 mt-1" style={{ color: theme.textColorCode }}>Accepts raw .txt or standard .pdf files</p>
+                        <p className="text-[10px] font-mono opacity-70 mt-1" style={{ color: theme.textColorCode }}>Accepts .txt, .md, .pdf and .docx files</p>
                       </div>
                     </label>
                   </div>
@@ -3481,7 +1856,7 @@ export default function App() {
                     }}
                   >
                     <Zap className={`h-3.5 w-3.5 ${fastLiteMode ? "animate-bounce" : ""}`} style={{ color: fastLiteMode ? theme.accentColor : "inherit", fill: fastLiteMode ? theme.accentColor : "none" }} />
-                    FAST LITE MOOD
+                    FAST LITE MODE
                   </button>
                 </div>
 
@@ -3566,6 +1941,13 @@ export default function App() {
                     id="textarea-raw-script"
                     value={rawScript}
                     onChange={(e) => setRawScript(e.target.value)}
+                    onKeyDown={(e) => {
+                      // Ctrl+Enter (Cmd+Enter on Mac) starts the script
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !loading) {
+                        e.preventDefault();
+                        handleGenerate();
+                      }
+                    }}
                     placeholder="Provide your script, video notes, medical findings, or tech ideas here. Any input language is supported. The engine completely rewrites your ideas into highly fluent wording with no plagiarism..."
                     className="w-full h-full bg-transparent resize-none p-5 text-xs md:text-sm focus:outline-none placeholder-gray-500 leading-relaxed font-mono transition-all duration-300 pr-12"
                     style={{ color: theme.textColorCode }}
@@ -3602,7 +1984,7 @@ export default function App() {
                       <button
                         id="btn-clear-raw"
                         onClick={() => setRawScript("")}
-                        className={`glass-button p-2 rounded-xl bg-red-950/30 border border-red-900/40 hover:bg-red-900 hover:text-white transition-all duration-300 cursor-pointer hover:scale-105 active:scale-95 ${theme.isLight ? "text-[#000000]" : "text-white"}`}
+                        className={`glass-button p-2 rounded-xl bg-red-950/30 border border-red-900/40 hover:bg-red-900 hover:text-white transition-all duration-300 cursor-pointer hover:scale-105 active:scale-95 ${theme.isLight ? "text-[#111827]" : "text-white"}`}
                         title="Clear text"
                        aria-label="Clear text">
                         <Trash2 className="h-4 w-4" />
@@ -3880,7 +2262,7 @@ export default function App() {
                       <Plus className="h-3 w-3" /> IMPORT FILE
                       <input
                         type="file"
-                        accept=".txt,.pdf"
+                        accept=".txt,.md,.pdf,.docx"
                         onChange={handleTranscriptInputFileUpload}
                         className="hidden"
                       />
@@ -3972,181 +2354,37 @@ export default function App() {
 
                 <div className="flex-1 relative flex flex-col">
                   {/* Shots Calculator Panel */}
-                  {showShotsCalculator && (() => {
-                    const parsedMins = Math.max(0, parseInt(calcMinsInput, 10) || 0);
-                    const parsedSecs = Math.min(59, Math.max(0, parseInt(calcSecsInput, 10) || 0));
-                    const parsedShot = Math.max(1, parseInt(calcShotSecInput, 10) || 1);
-                    const { totalSeconds, totalShots } = computeCalculatedShots(parsedMins, parsedSecs, parsedShot);
-                    const cappedShots = Math.min(500, totalShots);
-
-                    return (
-                      <div
-                        className="border-b p-4 space-y-3 font-mono z-30 shrink-0"
-                        style={{ backgroundColor: theme.cardBg, borderColor: `${theme.accentColor}40` }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="text-[10px] font-bold uppercase tracking-widest flex items-center gap-1.5" style={{ color: theme.textColorCode }}>
-                            <Calculator className="h-3.5 w-3.5" style={{ color: theme.accentColor }} /> Duration-Based Shots Calculator
-                          </span>
-                          <div className="flex items-center gap-2">
-                            <button
-                              type="button"
-                              onClick={() => handleShotsInputUpdate(String(videoDuration), "0", calcShotSecInput)}
-                              className="text-[10px] font-bold px-2 py-0.5 rounded border cursor-pointer transition-colors"
-                              style={{
-                                backgroundColor: `${theme.secondaryAccentColor}18`,
-                                color: theme.textColorCode,
-                                borderColor: `${theme.secondaryAccentColor}50`,
-                              }}
-                              title="Load Video Duration from left studio slider"
-                             aria-label="Load Video Duration from left studio slider">
-                              Sync Video ({videoDuration}m)
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setShowShotsCalculator(false)}
-                              className="text-[10px] font-bold px-2 py-0.5 rounded cursor-pointer transition-colors"
-                              style={{
-                                backgroundColor: "rgba(127, 29, 29, 0.25)",
-                                color: theme.textColorCode,
-                                border: "1px solid rgba(239, 68, 110, 0.45)"
-                              }}
-                            >
-                              CLOSE
-                            </button>
-                          </div>
-                        </div>
-
-                        {/* Calculator Inputs */}
-                        <div className="grid grid-cols-3 gap-2.5">
-                          <div>
-                            <label className="text-[9px] text-gray-400 block mb-1 font-bold">VIDEO MINS</label>
-                            <input
-                              type="number"
-                              min="0"
-                              max="240"
-                              value={calcMinsInput}
-                              onChange={(e) => handleShotsInputUpdate(e.target.value, calcSecsInput, calcShotSecInput)}
-                              onBlur={() => {
-                                const clean = String(Math.max(0, parseInt(calcMinsInput, 10) || 0));
-                                setCalcMinsInput(clean);
-                              }}
-                              className="w-full rounded-lg px-2.5 py-1.5 text-xs font-bold font-mono focus:outline-none border"
-                              style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}45`, color: theme.textColorCode }}
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[9px] text-gray-400 block mb-1 font-bold">VIDEO SECS</label>
-                            <input
-                              type="number"
-                              min="0"
-                              max="59"
-                              value={calcSecsInput}
-                              onChange={(e) => handleShotsInputUpdate(calcMinsInput, e.target.value, calcShotSecInput)}
-                              onBlur={() => {
-                                const clean = String(Math.min(59, Math.max(0, parseInt(calcSecsInput, 10) || 0)));
-                                setCalcSecsInput(clean);
-                              }}
-                              className="w-full rounded-lg px-2.5 py-1.5 text-xs font-bold font-mono focus:outline-none border"
-                              style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}45`, color: theme.textColorCode }}
-                            />
-                          </div>
-                          <div>
-                            <label className="text-[9px] text-gray-400 block mb-1 font-bold">SHOT TIME (SEC)</label>
-                            <input
-                              type="number"
-                              min="1"
-                              max="120"
-                              value={calcShotSecInput}
-                              onChange={(e) => handleShotsInputUpdate(calcMinsInput, calcSecsInput, e.target.value)}
-                              onBlur={() => {
-                                const clean = String(Math.max(1, parseInt(calcShotSecInput, 10) || 1));
-                                setCalcShotSecInput(clean);
-                              }}
-                              className="w-full rounded-lg px-2.5 py-1.5 text-xs font-bold font-mono focus:outline-none border"
-                              style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}45`, color: theme.textColorCode }}
-                            />
-                          </div>
-                        </div>
-
-                        {/* Quick Shot Duration Presets */}
-                        <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                          <span className="opacity-70 mr-1" style={{ color: theme.textColorCode }}>Presets:</span>
-                          {[4, 5, 6, 8, 10, 12].map((secPreset) => {
-                            const isActive = calcShotSecInput.trim() !== "" && parsedShot === secPreset;
-                            return (
-                              <button
-                                key={secPreset}
-                                type="button"
-                                aria-pressed={isActive}
-                                onClick={() => handleShotsInputUpdate(calcMinsInput, calcSecsInput, String(secPreset))}
-                                className="px-2 py-0.5 rounded-lg border font-bold cursor-pointer transition-colors"
-                                style={{
-                                  backgroundColor: isActive ? theme.accentColor : theme.inputBg,
-                                  borderColor: isActive ? theme.accentColor : `${theme.accentColor}30`,
-                                  color: isActive ? "#ffffff" : theme.textColorCode,
-                                }}
-                              >
-                                {secPreset}s
-                              </button>
-                            );
-                          })}
-                        </div>
-
-                        {/* Live Calculation Breakdown & Explicit Apply Button */}
-                        <div className="p-3 rounded-xl border space-y-2 text-[11px]" style={{ backgroundColor: `${theme.accentColor}08`, borderColor: `${theme.accentColor}30` }}>
-                          <div className="space-y-1 font-bold" style={{ color: theme.textColorCode }}>
-                            <div className="flex justify-between border-b py-1" style={{ borderColor: `${theme.accentColor}15` }}>
-                              <span>Video Duration:</span>
-                              <span>
-                                {parsedMins}m {parsedSecs}s ({totalSeconds} total sec)
-                              </span>
-                            </div>
-                            <div className="flex justify-between border-b py-1" style={{ borderColor: `${theme.accentColor}15` }}>
-                              <span>Shot Duration:</span>
-                              <span>{parsedShot} seconds / shot</span>
-                            </div>
-                            <div className="flex justify-between pt-1 items-center">
-                              <span>Total Shots Required:</span>
-                              <span className="text-sm font-black" style={{ color: theme.accentColor }}>
-                                {totalShots} {totalShots === 1 ? "shot" : "shots"}
-                                {totalSeconds > 0 ? ` (${totalSeconds}s ÷ ${parsedShot}s)` : ""}
-                              </span>
-                            </div>
-                          </div>
-
-                          {totalShots > 500 && (
-                            <p className="text-[10px] font-bold text-amber-500" role="alert">
-                              {totalShots} shots are needed but the maximum is 500 scenes. Use a longer shot time or split the video into parts.
-                            </p>
-                          )}
-                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-                            <button
-                              type="button"
-                              disabled={totalShots <= 0}
-                              onClick={() => {
-                                const applied = Math.max(1, cappedShots);
-                                setNumScenes(applied);
-                                setShotsAppliedFeedback(`Applied ${applied} scenes to SCENES input`);
-                              }}
-                              className="px-3 py-1.5 rounded-xl font-bold text-[11px] text-white cursor-pointer disabled:opacity-45 transition-all"
-                              style={{ backgroundColor: theme.secondaryAccentColor }}
-                            >
-                              Apply {cappedShots > 0 ? cappedShots : 0} Shots to Scenes
-                            </button>
-                            {shotsAppliedFeedback && (
-                              <span className="text-[10px] font-bold" style={{ color: theme.secondaryAccentColor }}>
-                                ✓ {shotsAppliedFeedback}
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    );
-                  })()}
+                  {showShotsCalculator && (
+                    <ShotsCalculatorPanel
+                      theme={theme}
+                      videoDuration={videoDuration}
+                      mins={calcMinsInput}
+                      secs={calcSecsInput}
+                      shotSec={calcShotSecInput}
+                      feedback={shotsAppliedFeedback}
+                      onChange={handleShotsInputUpdate}
+                      onNormalize={(m, sc, sh) => {
+                        setCalcMinsInput(m);
+                        setCalcSecsInput(sc);
+                        setCalcShotSecInput(sh);
+                      }}
+                      onApply={(applied) => {
+                        setNumScenes(applied);
+                        setShotsAppliedFeedback(`Applied ${applied} scenes to SCENES input`);
+                      }}
+                      onClose={() => setShowShotsCalculator(false)}
+                    />
+                  )}
 
                   <textarea
                     value={transcriptInput}
+                    onKeyDown={(e) => {
+                      // Ctrl+Enter (Cmd+Enter on Mac) writes the scenes
+                      if (e.key === "Enter" && (e.ctrlKey || e.metaKey) && !scenesLoading) {
+                        e.preventDefault();
+                        handleGenerateScenes();
+                      }
+                    }}
                     onChange={(e) => setTranscriptInput(e.target.value)}
                     placeholder="Paste complete raw transcript here. Specify the Number of Scenes and Content Category above, then hit Generate Scene Prompts..."
                     className="flex-1 bg-transparent resize-none p-5 text-xs md:text-sm focus:outline-none placeholder-gray-500 leading-relaxed font-mono transition-all duration-300 pr-12"
@@ -4286,8 +2524,43 @@ export default function App() {
                           <Download className="h-3 w-3" /> .DOCX
                         </button>
                         <button
+                          onClick={() => handleExportScenes("csv")}
+                          className="glass-button p-1.5 rounded-xl border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                          style={{ backgroundColor: `${theme.accentColor}15`, borderColor: theme.accentColor, color: theme.textColorCode }}
+                          title="Download a spreadsheet (Excel / Google Sheets)"
+                          aria-label="Download CSV">
+                          <Download className="h-3 w-3" /> .CSV
+                        </button>
+                        <button
+                          onClick={() => handleExportScenes("json")}
+                          className="glass-button p-1.5 rounded-xl border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                          style={{ backgroundColor: `${theme.accentColor}15`, borderColor: theme.accentColor, color: theme.textColorCode }}
+                          title="Download JSON for scripts and tools"
+                          aria-label="Download JSON">
+                          <Download className="h-3 w-3" /> .JSON
+                        </button>
+                        <button
+                          onClick={() => handleExportScenes("srt")}
+                          className="glass-button p-1.5 rounded-xl border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer"
+                          style={{ backgroundColor: `${theme.accentColor}15`, borderColor: theme.accentColor, color: theme.textColorCode }}
+                          title={`Download an SRT timeline (${exportSecondsPerScene} s per scene, set by the Shots Calculator) for your video editor`}
+                          aria-label="Download SRT">
+                          <Download className="h-3 w-3" /> .SRT
+                        </button>
+                        {failedSceneIds.length > 0 && (
+                          <button
+                            onClick={handleRetryFailedScenes}
+                            disabled={retryingFailed || scenesLoading}
+                            className="glass-button p-1.5 rounded-xl border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                            style={{ backgroundColor: "#EF444420", borderColor: "#EF4444", color: theme.textColorCode }}
+                            title="Write all failed scenes again"
+                            aria-label={`Retry ${failedSceneIds.length} failed scenes`}>
+                            {retryingFailed ? <Loader2 className="h-3 w-3 animate-spin" /> : <RefreshCw className="h-3 w-3" />} RETRY {failedSceneIds.length} FAILED
+                          </button>
+                        )}
+                        <button
                           onClick={handleClearAllScenes}
-                          className={`glass-button p-1.5 rounded-xl bg-red-950/20 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#000000]" : "text-white"} border border-red-900/40 transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer`}
+                          className={`glass-button p-1.5 rounded-xl bg-red-950/20 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#111827]" : "text-white"} border border-red-900/40 transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer`}
                           title="Clear storyboard"
                          aria-label="Clear storyboard">
                           <Trash2 className="h-3 w-3" /> CLEAR
@@ -4321,87 +2594,17 @@ export default function App() {
                   )}
                   {scenes.length > 0 ? (
                     scenes.map((scene) => (
-                      <div
+                      <SceneCard
                         key={scene.id}
-                        className="glass-card p-4 rounded-xl border space-y-3 transition-all duration-300 relative group"
-                        style={{ backgroundColor: `${theme.accentColor}06`, borderColor: `${theme.accentColor}25` }}
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b pb-2" style={{ borderColor: `${theme.accentColor}20` }}>
-                          <div className="flex items-center gap-2">
-                            <span className="text-xs font-mono font-bold px-2.5 py-1 rounded-lg border glass-card" style={{ backgroundColor: `${theme.accentColor}15`, borderColor: `${theme.accentColor}30`, color: theme.textColorCode }}>
-                              SCENE {scene.id}
-                            </span>
-                            <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-md border" style={{ backgroundColor: `${theme.accentColor}10`, borderColor: `${theme.accentColor}25`, color: theme.textColorCode }}>
-                              {scene.text ? scene.text.split("\n").filter(l => l.trim().length > 0).length : 0} Lines
-                            </span>
-                          </div>
-
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleCopySingleScene(scene.text)}
-                              className="glass-button py-1 px-2 rounded-lg border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer hover:scale-105"
-                              style={{ backgroundColor: `${theme.accentColor}12`, borderColor: `${theme.accentColor}35`, color: theme.textColorCode }}
-                              title={`Copy Scene ${scene.id} prompt`}
-                            >
-                              <Copy className="h-3 w-3" /> Copy
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleDownloadSingleScene(scene.id, scene.text)}
-                              className="glass-button py-1 px-2 rounded-lg border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer hover:scale-105"
-                              style={{ backgroundColor: `${theme.accentColor}12`, borderColor: `${theme.accentColor}35`, color: theme.textColorCode }}
-                              title={`Download Scene ${scene.id} .txt`}
-                            >
-                              <Download className="h-3 w-3" /> .txt
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRegenerateSingleScene(scene.id)}
-                              disabled={scene.loading}
-                              className="glass-button py-1 px-2 rounded-lg border transition-all text-[10px] font-mono flex items-center gap-1 cursor-pointer hover:scale-105"
-                              style={{ backgroundColor: `${theme.accentColor}18`, borderColor: theme.accentColor, color: theme.textColorCode }}
-                              title={`Regenerate Scene ${scene.id} with ${promptLineCount} lines`}
-                            >
-                              <RefreshCw className={`h-3 w-3 ${scene.loading ? "animate-spin" : ""}`} /> Regen
-                            </button>
-                          </div>
-                        </div>
-
-                        {scene.loading ? (
-                          <div className="py-12 flex flex-col items-center justify-center space-y-2">
-                            <Loader2 className="h-7 w-7 animate-spin" style={{ color: theme.accentColor }} />
-                            <p className="text-[10px] font-mono text-gray-400">Regenerating Scene with {promptLineCount} Lines...</p>
-                          </div>
-                        ) : scene.typing && scene.text ? (
-                          <div
-                            className="glass-input w-full rounded-lg p-3 text-xs border leading-relaxed font-mono min-h-[220px] h-60 overflow-y-auto whitespace-pre-wrap"
-                            style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}
-                          >
-                            <TypedText
-                              text={scene.text}
-                              animate
-                              caretColor={theme.accentColor}
-                              onDone={() => setScenes((prev) => prev.map((x) => (x.id === scene.id ? { ...x, typing: false } : x)))}
-                            />
-                          </div>
-                        ) : (
-                          <>
-                          {scene.failed && !scene.text && (
-                            <p className="text-[11px] font-mono font-bold text-red-400 mb-1.5" role="alert">
-                              This scene could not be written. Press Regen to try again.
-                            </p>
-                          )}
-                          <textarea
-                            value={scene.text}
-                            onChange={(e) => handleEditSceneText(scene.id, e.target.value)}
-                            className="glass-input w-full rounded-lg p-3 text-xs focus:outline-none border leading-relaxed font-mono min-h-[220px] h-60 resize-y whitespace-pre"
-                            style={{ backgroundColor: theme.inputBg, borderColor: `${theme.accentColor}40`, color: theme.textColorCode }}
-                            placeholder={`Scene ${scene.id} detailed ${promptLineCount}-line cinematic prompt...`}
-                          />
-                          </>
-                        )}
-                      </div>
+                        scene={scene}
+                        theme={theme}
+                        promptLineCount={promptLineCount}
+                        onCopy={handleCopySingleScene}
+                        onDownload={handleDownloadSingleScene}
+                        onRegenerate={handleRegenerateSingleScene}
+                        onEdit={handleEditSceneText}
+                        onTypingDone={(id) => setScenes((prev) => prev.map((x) => (x.id === id ? { ...x, typing: false } : x)))}
+                      />
                     ))
                   ) : scenesLoading ? (
                     <div className="h-24 flex items-center justify-center text-[11px] font-mono opacity-70">
@@ -4471,7 +2674,7 @@ export default function App() {
                           <Plus className="h-3 w-3" /> IMPORT FILE
                           <input
                             type="file"
-                            accept=".txt,.pdf"
+                            accept=".txt,.md,.pdf,.docx"
                             onChange={handleVideoTranscriptFileUpload}
                             className="hidden"
                           />
@@ -4641,7 +2844,7 @@ export default function App() {
                             </button>
                             <button
                               onClick={() => setCtrOutput(null)}
-                              className={`glass-button p-1 rounded-xl bg-red-950/25 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#000000]" : "text-white"} border border-red-900/40 text-[9px] font-mono flex items-center gap-1 cursor-pointer transition-all duration-300 hover:scale-110 active:scale-90`}
+                              className={`glass-button p-1 rounded-xl bg-red-950/25 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#111827]" : "text-white"} border border-red-900/40 text-[9px] font-mono flex items-center gap-1 cursor-pointer transition-all duration-300 hover:scale-110 active:scale-90`}
                               title="Clear outputs"
                              aria-label="Clear outputs">
                               <Trash2 className="h-3 w-3" /> CLEAR
@@ -4916,7 +3119,7 @@ export default function App() {
                           <Plus className="h-3 w-3" /> IMPORT FILE
                           <input
                             type="file"
-                            accept=".txt,.pdf"
+                            accept=".txt,.md,.pdf,.docx"
                             onChange={handleThumbnailTranscriptFileUpload}
                             className="hidden"
                           />
@@ -4955,7 +3158,7 @@ export default function App() {
                               </div>
                               <button
                                 onClick={handleClearCharacterImage}
-                                className={`p-1 ${theme.isLight ? "text-[#000000]" : "text-white"} hover:bg-red-950/40 hover:text-white rounded transition-colors cursor-pointer ml-1`}
+                                className={`p-1 ${theme.isLight ? "text-[#111827]" : "text-white"} hover:bg-red-950/40 hover:text-white rounded transition-colors cursor-pointer ml-1`}
                                 title="Remove character photo"
                                aria-label="Remove character photo">
                                 <Trash2 className="h-3 w-3" />
@@ -5142,7 +3345,7 @@ export default function App() {
                             </button>
                             <button
                               onClick={() => setThumbnailOutput(null)}
-                              className={`glass-button p-1 rounded-xl bg-red-950/25 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#000000]" : "text-white"} border border-red-900/40 text-[9px] font-mono flex items-center gap-1 cursor-pointer transition-all duration-300 hover:scale-110 active:scale-90`}
+                              className={`glass-button p-1 rounded-xl bg-red-950/25 hover:bg-red-900 hover:text-white ${theme.isLight ? "text-[#111827]" : "text-white"} border border-red-900/40 text-[9px] font-mono flex items-center gap-1 cursor-pointer transition-all duration-300 hover:scale-110 active:scale-90`}
                               title="Clear prompts"
                              aria-label="Clear prompts">
                               <Trash2 className="h-3 w-3" /> CLEAR
@@ -5198,19 +3401,7 @@ export default function App() {
                                 <div className="flex justify-between items-center border-b pb-1.5 flex-wrap gap-2" style={{ borderColor: `${theme.accentColor}20` }}>
                                   <span className="font-mono font-bold text-xs" style={{ color: theme.textColorCode }}>1️⃣ Scene Prompt (Positive) — English, NO Urdu</span>
                                   <div className="flex items-center gap-1.5">
-                                    <button
-                                      type="button"
-                                      onClick={() => openImageStudioWithPrompt(thumbnailOutput.fluxScenePrompt || thumbnailOutput.thumbnailPrompt)}
-                                      className="glass-button px-2 py-1 text-[10px] font-extrabold rounded-lg cursor-pointer transition-all flex items-center gap-1 border"
-                                      style={{
-                                        backgroundColor: theme.accentColor,
-                                        color: "#ffffff",
-                                        borderColor: theme.accentColor
-                                      }}
-                                    >
-                                      <Sparkles className="h-3 w-3" />
-                                      <span>Generate Image in Studio</span>
-                                    </button>
+                                    
                                     <button
                                       onClick={() => handleCopyText(thumbnailOutput.fluxScenePrompt || thumbnailOutput.thumbnailPrompt, "Scene Prompt")}
                                       className="p-1 text-[9px] bg-black/40 hover:opacity-85 rounded border cursor-pointer"
@@ -5404,10 +3595,10 @@ export default function App() {
                           className="bg-transparent font-bold focus:outline-none cursor-pointer text-[9px]"
                           style={{ color: theme.textColorCode }}
                         >
-                          <option value="16:9" className="bg-black text-[#00FF01]">Landscape</option>
-                          <option value="9:16" className="bg-black text-[#00FF01]">Vertical</option>
-                          <option value="1:1" className="bg-black text-[#00FF01]">Square format</option>
-                          <option value="none" className="bg-black text-[#00FF01]">None</option>
+                          <option value="16:9" className="bg-black text-[#818CF8]">Landscape</option>
+                          <option value="9:16" className="bg-black text-[#818CF8]">Vertical</option>
+                          <option value="1:1" className="bg-black text-[#818CF8]">Square format</option>
+                          <option value="none" className="bg-black text-[#818CF8]">None</option>
                         </select>
                       </div>
                       <div className="w-[1px] h-3" style={{ backgroundColor: `${theme.accentColor}30` }} />
@@ -5419,8 +3610,8 @@ export default function App() {
                           className="bg-transparent font-bold focus:outline-none cursor-pointer text-[9px]"
                           style={{ color: theme.textColorCode }}
                         >
-                          <option value="nano_banana" className="bg-black text-[#00FF01]">Nano banana two</option>
-                          <option value="flux1" className="bg-black text-[#00FF01]">Flux 1</option>
+                          <option value="nano_banana" className="bg-black text-[#818CF8]">Nano banana two</option>
+                          <option value="flux1" className="bg-black text-[#818CF8]">Flux 1</option>
                         </select>
                       </div>
                     </div>
@@ -5432,10 +3623,10 @@ export default function App() {
 
             {/* ERROR LOG PRESENTATION */}
             {error && (
-              <div className={`glass-card p-4 rounded-2xl bg-red-950/20 border border-red-500/40 ${theme.isLight ? "text-[#000000]" : "text-white"} text-xs font-mono flex items-start gap-2.5 shadow-md`}>
+              <div className={`glass-card p-4 rounded-2xl bg-red-950/20 border border-red-500/40 ${theme.isLight ? "text-[#111827]" : "text-white"} text-xs font-mono flex items-start gap-2.5 shadow-md`}>
                 <span className="h-2.5 w-2.5 rounded-xl bg-red-500 mt-1.5 shrink-0" />
                 <div className="space-y-1">
-                  <p className={`font-bold uppercase tracking-wider ${theme.isLight ? "text-[#000000]" : "text-white"}`}>System Log Warning</p>
+                  <p className={`font-bold uppercase tracking-wider ${theme.isLight ? "text-[#111827]" : "text-white"}`}>System Log Warning</p>
                   <p>{error}</p>
                 </div>
               </div>

@@ -18,6 +18,7 @@ export type ToolName =
   | "search"
   | "find_files"
   | "fetch_url"
+  | "read_skill"
   | "write_file"
   | "edit_file"
   | "delete_file"
@@ -48,6 +49,7 @@ export const TOOL_KIND: Record<ToolName, ToolKind> = {
   search: "read",
   find_files: "read",
   fetch_url: "read",
+  read_skill: "read",
   write_file: "write",
   edit_file: "write",
   delete_file: "write",
@@ -77,6 +79,11 @@ const ALIASES: Record<string, ToolName> = {
   web_fetch: "fetch_url",
   get_url: "fetch_url",
   read_url: "fetch_url",
+  skill: "read_skill",
+  use_skill: "read_skill",
+  load_skill: "read_skill",
+  get_skill: "read_skill",
+  open_skill: "read_skill",
   write: "write_file",
   create_file: "write_file",
   edit: "edit_file",
@@ -140,6 +147,10 @@ function normalizeArgs(tool: ToolName, raw: any): Record<string, any> {
   const out: Record<string, any> = {};
   if (raw && typeof raw === "object") {
     for (const [k, v] of Object.entries(raw)) out[ARG_ALIASES[k] ?? k] = v;
+  }
+  if (tool === "read_skill") {
+    if (!out.name) out.name = out.skill ?? out.skill_name ?? out.id ?? out.query;
+    if (!out.path && typeof out.file === "string") out.path = out.file;
   }
   if (tool === "find_files" && out.path && !out.pattern && typeof out.query === "string") out.pattern = out.query;
   if (tool === "find_files" && !out.pattern && typeof out.glob === "string") out.pattern = out.glob;
@@ -322,6 +333,8 @@ export function summarizeArgs(call: ParsedCall): string {
       return String(a.pattern ?? "");
     case "fetch_url":
       return String(a.url ?? "");
+    case "read_skill":
+      return `${a.name ?? ""}${a.path ? `/${a.path}` : ""}`;
     default:
       return String(a.path ?? ".");
   }
@@ -396,7 +409,8 @@ const READ_TOOL_SPEC = `READ TOOLS (JSON inside <tool_call>). Add "workspace":"a
 <tool_call>{"tool":"read_file","args":{"path":"src/App.tsx","start_line":1,"end_line":200}}</tool_call>
 <tool_call>{"tool":"search","args":{"query":"handleGenerate","path":"src","glob":"*.tsx"}}</tool_call>
 <tool_call>{"tool":"find_files","args":{"pattern":"**/*.test.ts"}}</tool_call>
-<tool_call>{"tool":"fetch_url","args":{"url":"https://example.com/docs/page"}}</tool_call>   (read a web page the user shared)`;
+<tool_call>{"tool":"fetch_url","args":{"url":"https://example.com/docs/page"}}</tool_call>   (read a web page the user shared)
+<tool_call>{"tool":"read_skill","args":{"name":"skill-name"}}</tool_call>   (load an installed skill's instructions; see SKILLS below if any are installed)`;
 
 const WRITE_TOOL_SPEC = `CHANGE TOOLS (the user approves every change):
 Create a new file or fully rewrite one (raw content, no escaping):
@@ -447,8 +461,10 @@ export function buildSystemPrompt(opts: {
   projectMap?: string;
   userInstruction?: string;
   compact?: boolean;
+  /** Ready-made SKILLS block (see buildSkillsPromptForAgent in skillsLibrary.ts); empty when no skills are installed. */
+  skillsPrompt?: string;
 }): string {
-  const { mode, workspace, projectMap, userInstruction, compact } = opts;
+  const { mode, workspace, projectMap, userInstruction, compact, skillsPrompt } = opts;
   const canWrite = mode === "agent" && !!workspace && !workspace.readOnly && workspace.kind !== "app";
   const canRun = canWrite && workspace!.allowCommands;
   const parts: string[] = [];
@@ -499,6 +515,8 @@ export function buildSystemPrompt(opts: {
 - Do not paste large files into the chat; use tools. When finished, give a short summary of what you did and what to check.
 - If the request is genuinely unclear or destructive, ask one short question first; otherwise decide sensibly and proceed.`
   );
+
+  if (skillsPrompt && skillsPrompt.trim()) parts.push(skillsPrompt.trim());
 
   if (userInstruction && userInstruction.trim()) parts.push(`USER INSTRUCTIONS:\n${userInstruction.trim().slice(0, 12000)}`);
   return parts.join("\n\n");

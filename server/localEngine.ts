@@ -1,13 +1,13 @@
 import fs from "fs";
 import os from "os";
 import path from "path";
+import { getCachedGpu } from "./gpuInfo.ts";
+import type { GpuInfo } from "../src/lib/memoryEstimate.ts";
 import { spawn, ChildProcess } from "child_process";
 import { Readable } from "stream";
 import { validateSafeExternalUrl } from "./urlValidator.js";
 
 export const LOCAL_ENGINE_ROOT = path.resolve(process.cwd(), "local-engine");
-export const LOCAL_ENGINE_BIN_DIR = path.resolve(LOCAL_ENGINE_ROOT, "bin");
-export const LOCAL_ENGINE_MODELS_DIR = path.resolve(LOCAL_ENGINE_ROOT, "models");
 export const LOCAL_ENGINE_CONFIG_PATH = path.resolve(LOCAL_ENGINE_ROOT, "config.json");
 
 /**
@@ -34,6 +34,14 @@ export function getEngineBinDir(): string {
 export function getDefaultModelsDir(): string {
   return path.resolve(getEngineRootDir(), "models");
 }
+/** `skills/` sits next to `bin/` and `models/` in the Local Engine Folder. */
+export function getSkillsDir(): string {
+  return path.resolve(getEngineRootDir(), "skills");
+}
+/** History of generated scripts and storyboards lives in `history/` next to bin, models and skills. */
+export function getHistoryDir(): string {
+  return path.resolve(getEngineRootDir(), "history");
+}
 export function getCustomEngineDir(): string | null {
   const root = getEngineRootDir();
   return root === LOCAL_ENGINE_ROOT ? null : root;
@@ -46,6 +54,8 @@ export interface DetectedModelFile {
   relativePath: string;
   sizeBytes: number;
   sizeFormatted: string;
+  /** Matching vision projector (mmproj) file, relative to the models folder. Set = the model can read images. */
+  mmprojPath?: string;
 }
 
 export interface EngineDownloadItem {
@@ -95,6 +105,8 @@ export interface EngineStartupProgress {
 export interface LocalEngineStatus {
   rootDir: string;
   customEngineDir: string | null;
+  skillsDir: string;
+  gpu: GpuInfo | null;
   binDir: string;
   modelsDir: string;
   defaultModelsDir: string;
@@ -316,6 +328,7 @@ export function ensureLocalEngineDirs(): void {
   try {
     fs.mkdirSync(getEngineBinDir(), { recursive: true });
     fs.mkdirSync(getDefaultModelsDir(), { recursive: true });
+    fs.mkdirSync(getSkillsDir(), { recursive: true });
   } catch (err) {
     console.warn("Could not initialize local-engine directories:", err);
   }
@@ -416,8 +429,9 @@ export function setCustomEngineDirectory(rawDirPath: string): LocalEngineStatus 
   try {
     fs.mkdirSync(path.join(resolved, "bin"), { recursive: true });
     fs.mkdirSync(path.join(resolved, "models"), { recursive: true });
+    fs.mkdirSync(path.join(resolved, "skills"), { recursive: true });
   } catch (err: any) {
-    throw new Error(`Could not create bin/ and models/ inside "${resolved}": ${err?.message || "permission denied"}`);
+    throw new Error(`Could not create bin/, models/ and skills/ inside "${resolved}": ${err?.message || "permission denied"}`);
   }
   cfg.customEngineDir = resolved;
   writeLocalEngineConfig(cfg);
@@ -537,6 +551,45 @@ export function findEngineBinary(): string | null {
   return null;
 }
 
+export function isProjectorFile(fileName: string): boolean {
+  return /mmproj/i.test(fileName.split("/").pop() || "");
+}
+
+/** Model name without quantisation / precision / shard tags, e.g. "qwen2 5 vl 7b instruct". */
+function modelFamily(relativePath: string): string {
+  return (relativePath.split("/").pop() || "")
+    .toLowerCase()
+    .replace(/\.gguf$/, "")
+    .replace(/-\d{5}-of-\d{5}$/, "")
+    .replace(/mmproj/g, " ")
+    .replace(/(^|[-_. ])(i?q\d(_[a-z0-9]+)*|bf16|fp?16|f32|model)(?=$|[-_. ])/g, " ")
+    .split(/[-_. ]+/)
+    .filter(Boolean)
+    .join(" ");
+}
+
+/**
+ * Which mmproj belongs to a model: it must sit in the same folder (the LM Studio layout). In a folder holding several
+ * different models the names must match, so a projector is never attached to the wrong model.
+ */
+export function findProjectorFor(modelPath: string, allPaths: string[]): string | undefined {
+  const folder = (p: string) => p.slice(0, p.lastIndexOf("/") + 1);
+  const here = allPaths.filter((p) => folder(p) === folder(modelPath));
+  const families = new Set(here.filter((p) => !isProjectorFile(p)).map(modelFamily));
+  const family = ` ${modelFamily(modelPath)} `;
+  const scored = here
+    .filter(isProjectorFile)
+    .map((p) => {
+      const name = modelFamily(p);
+      const named = name && (family.startsWith(` ${name} `) || ` ${name} `.startsWith(family));
+      const score = named ? name.length + 1 : families.size === 1 ? 0 : -1;
+      return { p, score, f16: /f(p)?16/i.test(p) ? 1 : 0 };
+    })
+    .filter((c) => c.score >= 0)
+    .sort((a, b) => b.score - a.score || b.f16 - a.f16 || a.p.localeCompare(b.p));
+  return scored[0]?.p;
+}
+
 export function listDetectedModels(): DetectedModelFile[] {
   ensureLocalEngineDirs();
   const activeDir = getActiveModelsDir();
@@ -549,14 +602,20 @@ export function listDetectedModels(): DetectedModelFile[] {
     4
   );
 
+  const relative = (fullPath: string) => path.relative(activeDir, fullPath).replace(/\\/g, "/");
+  const allPaths = files.map(relative);
+
+  // mmproj files are not models of their own: they are attached to their model below
   return files
+    .filter((fullPath) => !isProjectorFile(path.basename(fullPath)))
     .map((fullPath) => {
       const stat = fs.statSync(fullPath);
       return {
         fileName: path.basename(fullPath),
-        relativePath: path.relative(activeDir, fullPath).replace(/\\/g, "/"),
+        relativePath: relative(fullPath),
         sizeBytes: stat.size,
         sizeFormatted: formatBytes(stat.size),
+        mmprojPath: findProjectorFor(relative(fullPath), allPaths),
       };
     })
     .sort((a, b) => a.fileName.localeCompare(b.fileName));
@@ -571,6 +630,8 @@ export function getLocalEngineStatus(): LocalEngineStatus {
   return {
     rootDir: getEngineRootDir(),
     customEngineDir: getCustomEngineDir(),
+    skillsDir: getSkillsDir(),
+    gpu: getCachedGpu(),
     binDir: getEngineBinDir(),
     modelsDir: activeModelsDir,
     defaultModelsDir: getDefaultModelsDir(),
@@ -666,6 +727,12 @@ export async function startLocalEngine(options: {
     throw new Error(`Selected .gguf model file was not found inside ${activeModelsDir}.`);
   }
 
+  if (isProjectorFile(path.basename(resolvedModelPath))) {
+    throw new Error("That file is a vision add-on (mmproj), not a model. Select the model; its mmproj is loaded automatically.");
+  }
+  const mmprojRel = listDetectedModels().find((m) => path.resolve(activeModelsDir, m.relativePath) === resolvedModelPath)?.mmprojPath;
+  const mmprojPath = mmprojRel ? path.resolve(activeModelsDir, mmprojRel) : undefined;
+
   const mode: ComputeMode = options.computeMode === "cpu" ? "cpu" : "gpu";
   const gpuLayers =
     mode === "cpu"
@@ -706,6 +773,7 @@ export async function startLocalEngine(options: {
   spawnEngine({
     binaryPath,
     modelPath: resolvedModelPath,
+    mmprojPath,
     mode,
     gpuLayers,
     ctxSize,
@@ -733,6 +801,7 @@ export async function startLocalEngine(options: {
 interface SpawnParams {
   binaryPath: string;
   modelPath: string;
+  mmprojPath?: string;
   mode: ComputeMode;
   gpuLayers: number;
   ctxSize: number;
@@ -795,6 +864,11 @@ function spawnEngine(p: SpawnParams): void {
     "--alias",
     path.basename(p.modelPath),
   ];
+
+  if (p.mmprojPath) {
+    args.push("--mmproj", p.mmprojPath);
+    appendLog(`[Launcher] Vision enabled with ${path.basename(p.mmprojPath)}`);
+  }
 
   if (Number.isFinite(p.threads) && p.threads >= 1 && p.threads <= 128) {
     args.push("-t", String(Math.floor(p.threads)));
@@ -867,6 +941,15 @@ function spawnEngine(p: SpawnParams): void {
           }, 800);
           return;
         }
+      }
+      // A wrong or unsupported mmproj must not stop the model itself from working.
+      if (wasStarting && !oom && p.mmprojPath && logBuffer.slice(-25).some((l) => /mmproj|mtmd|clip_/i.test(l) && /error|fail|invalid|unsupported|mismatch/i.test(l))) {
+        appendLog("[Launcher] The vision file could not be loaded. Retrying without it (text only)...");
+        lastError = null;
+        setTimeout(() => {
+          if (processState === "starting") spawnEngine({ ...p, mmprojPath: undefined });
+        }, 800);
+        return;
       }
       lastError =
         lastError ||

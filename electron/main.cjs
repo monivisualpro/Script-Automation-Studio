@@ -1,11 +1,14 @@
-const { app, BrowserWindow, Menu, shell, session, dialog } = require("electron");
+const { app, BrowserWindow, Menu, shell, session, dialog, ipcMain } = require("electron");
 const path = require("path");
 const fs = require("fs");
 const net = require("net");
+const { registerUpdates } = require("./updateService.cjs");
 
 let mainWindow = null;
 let serverModule = null;
 let isShuttingDown = false;
+let appPort = 0;
+let updates = null;
 
 function findAvailablePort(preferredPort = 3000) {
   return new Promise((resolve) => {
@@ -114,6 +117,19 @@ function buildApplicationMenu() {
         ...(process.platform === "darwin" ? [{ role: "front" }] : [{ role: "close" }]),
       ],
     },
+    {
+      label: "Help",
+      submenu: [
+        { label: "Check for Updates…", click: () => updates?.checkFromMenu() },
+        {
+          id: "auto-update",
+          label: "Download Updates Automatically",
+          type: "checkbox",
+          checked: updates ? updates.service.status().autoDownload : true,
+          click: (item) => updates?.service.setAutoDownload(item.checked),
+        },
+      ],
+    },
   ];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
@@ -124,6 +140,7 @@ async function createMainWindow() {
 
   const port = await findAvailablePort(Number(process.env.PORT) || 3000);
   process.env.PORT = String(port);
+  appPort = port;
   process.env.NODE_ENV = "production";
   process.env.AUTO_OPEN_BROWSER = "0";
 
@@ -144,7 +161,7 @@ async function createMainWindow() {
     height: 920,
     minWidth: 1024,
     minHeight: 680,
-    backgroundColor: "#141414",
+    backgroundColor: "#0F1117",
     title: "Script Automation Studio",
     icon: fs.existsSync(iconPath) ? iconPath : undefined,
     show: false,
@@ -157,6 +174,9 @@ async function createMainWindow() {
     },
   });
 
+  // a reload forgets whatever the old page reported as running
+  mainWindow.webContents.on("did-start-loading", () => updates?.setUiBusy(false));
+
   mainWindow.once("ready-to-show", () => {
     if (mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.show();
@@ -165,7 +185,7 @@ async function createMainWindow() {
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (typeof url === "string" && (url.startsWith("https://") || url.startsWith("http://"))) {
-      if (!url.startsWith(`http://127.0.0.1:${port}`) && !url.startsWith(`http://localhost:${port}`)) {
+      if (!isOwnAppUrl(url, port)) {
         shell.openExternal(url);
         return { action: "deny" };
       }
@@ -175,7 +195,7 @@ async function createMainWindow() {
 
   // Never let the app window navigate away from the local server (e.g. via a dropped file or a stray link).
   mainWindow.webContents.on("will-navigate", (event, url) => {
-    if (!url.startsWith(`http://127.0.0.1:${port}`) && !url.startsWith(`http://localhost:${port}`)) {
+    if (!isOwnAppUrl(url, port)) {
       event.preventDefault();
       if (url.startsWith("https://") || url.startsWith("http://")) shell.openExternal(url);
     }
@@ -186,6 +206,17 @@ async function createMainWindow() {
   });
 
   await mainWindow.loadURL(`http://127.0.0.1:${port}`);
+}
+
+/** True only for the app's own local server. Compares the parsed origin: a prefix check can be fooled by
+ *  "http://localhost:3000@evil.com" (everything before "@" is just a user name). */
+function isOwnAppUrl(rawUrl, port) {
+  try {
+    const u = new URL(rawUrl);
+    return u.protocol === "http:" && (u.hostname === "127.0.0.1" || u.hostname === "localhost") && u.port === String(port);
+  } catch {
+    return false;
+  }
 }
 
 const gotSingleInstanceLock = app.requestSingleInstanceLock();
@@ -209,10 +240,25 @@ if (!gotSingleInstanceLock) {
       callback(false);
     });
 
+    updates = registerUpdates({
+      app,
+      ipcMain,
+      dialog,
+      shell,
+      getWindow: () => mainWindow,
+      isOwnUrl: (url) => isOwnAppUrl(url, appPort),
+      getServerBusyReason: () => serverModule?.getBusyReason?.() || "",
+      // keep the menu tick in step with the Settings checkbox
+      onState: (s) => {
+        const item = Menu.getApplicationMenu()?.getMenuItemById("auto-update");
+        if (item && s.autoDownload !== undefined) item.checked = s.autoDownload;
+      },
+    });
     buildApplicationMenu();
 
     try {
       await createMainWindow();
+      updates.service.start();
     } catch (err) {
       dialog.showErrorBox(
         "Script Automation Studio — Startup Error",

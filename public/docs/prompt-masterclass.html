@@ -12,9 +12,9 @@
     <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
     <style>
       :root {
-        --accent: #ff073a;
-        --secondary-accent: #2774fc;
-        --bg-page: #0d0e12;
+        --accent: #4F46E5;
+        --secondary-accent: #4F46E5;
+        --bg-page: #11131A;
         --bg-header: rgba(13, 14, 18, 0.92);
         --bg-card: rgba(22, 24, 33, 0.88);
         --bg-subtle: rgba(255, 255, 255, 0.04);
@@ -26,15 +26,7 @@
         --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.35);
       }
 
-      [data-brand="blue"] {
-        --accent: #2774fc;
-        --secondary-accent: #ff073a;
-      }
 
-      [data-brand="red"] {
-        --accent: #ff073a;
-        --secondary-accent: #2774fc;
-      }
 
       [data-theme="day"] {
         --bg-page: #fafafa;
@@ -183,8 +175,8 @@
         cursor: pointer;
       }
 
-      .ctrl-btn.active-red { background: #ff073a; color: #ffffff; }
-      .ctrl-btn.active-blue { background: #2774fc; color: #ffffff; }
+      .ctrl-btn.active-red { background: #4F46E5; color: #ffffff; }
+      .ctrl-btn.active-blue { background: #4F46E5; color: #ffffff; }
 
       .theme-toggle {
         padding: 6px 11px;
@@ -389,8 +381,6 @@
 
         <div class="header-controls font-mono">
           <div class="switcher-group">
-            <button id="btnBrandRed" type="button" onclick="setBrand('red')" class="ctrl-btn active-red">Red</button>
-            <button id="btnBrandBlue" type="button" onclick="setBrand('blue')" class="ctrl-btn">Blue</button>
           </div>
           <button id="btnThemeToggle" type="button" onclick="toggleTheme()" class="theme-toggle">
             <span id="themeIcon">☀️</span>
@@ -498,7 +488,8 @@ Goal: Provide actionable spiritual peace.</pre>
         });
       }
 
-      function setBrand(brand) {
+      function setBrand(brand) { return; // one colour theme now
+
         var normalized = brand === 'blue' ? 'blue' : 'red';
         document.body.setAttribute('data-brand', normalized);
         var btnRed = document.getElementById('btnBrandRed');

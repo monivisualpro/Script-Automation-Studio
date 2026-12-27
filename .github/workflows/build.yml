@@ -64,5 +64,6 @@ jobs:
             release/*.exe
             release/*.dmg
             release/*.deb
+            release/*.AppImage
             release/*.tar.gz
             release/*.tar.xz

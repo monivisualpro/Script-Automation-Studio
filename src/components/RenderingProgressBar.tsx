@@ -22,7 +22,7 @@ export const RenderingProgressBar: React.FC<RenderingProgressBarProps> = ({
   compact = false,
 }) => {
   const resolvedSecondary = secondaryAccentColor || accentColor;
-  const resolvedText = textColor || (isLight ? "#0D0D0D" : "#ECECEC");
+  const resolvedText = textColor || (isLight ? "#11131A" : "#E6E8EE");
   const [progress, setProgress] = useState<number>(0);
   const [visible, setVisible] = useState<boolean>(false);
 
@@ -73,7 +73,7 @@ export const RenderingProgressBar: React.FC<RenderingProgressBarProps> = ({
             ? "rgba(0,0,0,0.03)"
             : "rgba(255,255,255,0.03)"
           : isLight
-          ? "#F7F7F7"
+          ? "#F0F1F5"
           : "#161616",
         borderColor: compact ? undefined : `${accentColor}45`,
       }}

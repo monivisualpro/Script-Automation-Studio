@@ -183,6 +183,8 @@ function isSupportedSkillFile(fileName: string): boolean {
   return (
     lower.endsWith(".md") ||
     lower.endsWith(".mdc") ||
+    lower.endsWith(".skill") ||
+    lower.endsWith(".skills") ||
     lower.endsWith(".txt") ||
     lower.endsWith(".json")
   );
@@ -231,7 +233,7 @@ function parseSkillFile(filePath: string, rootFolder: string): LinkedSkillItem |
       raw = raw.slice(0, MAX_SKILL_FILE_BYTES);
     }
     const trimmed = raw.trim();
-    if (!trimmed) return null;
+    if (!trimmed || trimmed.includes("\0")) return null; // zipped .skill files are installed through Upload instead
 
     const ext = path.extname(filePath).toLowerCase();
     const baseName = path.basename(filePath, ext);

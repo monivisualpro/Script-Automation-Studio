@@ -10,7 +10,6 @@ import {
   Folder,
   MessageSquare,
   Settings,
-  Plus,
   ArrowUp,
   ChevronDown,
   Copy,
@@ -160,7 +159,7 @@ const FormattedMessageBody: React.FC<{
   const [copiedCodeIdx, setCopiedCodeIdx] = useState<number | null>(null);
 
   const safeContent = typeof content === "string" ? content : String(content || "");
-  const borderCol = isLight ? "#E2E2E6" : "#2F2F2F";
+  const borderCol = isLight ? "#E2E2E6" : "#222734";
   const subtleBg = isLight ? "#F8F8FA" : "#161616";
   const mutedText = isLight ? "#52525B" : "#A1A1AA";
 
@@ -478,7 +477,7 @@ const FormattedMessageBody: React.FC<{
               key={idx}
               className="rounded-xl border overflow-hidden my-2.5"
               style={{
-                backgroundColor: isLight ? "#F8F8F9" : "#0D0D0D",
+                backgroundColor: isLight ? "#F8F8F9" : "#11131A",
                 borderColor: borderCol,
               }}
             >
@@ -560,10 +559,9 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     setIsSettingsModalOpen,
     setActiveWorkspace,
     currentTheme,
-    currentBrand,
   } = useAuth();
 
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const theme = getThemeConfig(currentTheme);
   const isLight = theme.isLight;
 
   // Persistent Sidebar State: Projects + Chat Sessions
@@ -583,9 +581,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     return [];
   });
   const [activeProjectId, setActiveProjectId] = useState<string | null>(null);
-  const [isCreatingProject, setIsCreatingProject] = useState<boolean>(false);
-  const [newProjectName, setNewProjectName] = useState<string>("");
-  const [newProjectPrompt, setNewProjectPrompt] = useState<string>("");
 
   const [sessions, setSessions] = useState<ChatSession[]>(() => {
     try {
@@ -596,8 +591,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   });
   const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [chatSearch, setChatSearch] = useState<string>("");
-
-  const [storageMode, setStorageMode] = useState<"local-disk" | "browser-local">("local-disk");
   const storageHydratedRef = useRef<boolean>(false);
 
   useEffect(() => {
@@ -694,10 +687,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         const data = await res.json();
         if (cancelled) return;
 
-        if (data.storageMode === "local-disk" || data.storageMode === "browser-local") {
-          setStorageMode(data.storageMode);
-        }
-
         if (Array.isArray(data.projects) && data.projects.length > 0) {
           setProjects((prev) => {
             const map = new Map<string, ChatProject>();
@@ -750,7 +739,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           storageHydratedRef.current = true;
         }
       } catch {
-        setStorageMode("browser-local");
       }
     };
 
@@ -766,7 +754,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
     const timer = setTimeout(async () => {
       try {
-        const res = await fetch("/api/chat/storage", {
+        await fetch("/api/chat/storage", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -779,12 +767,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
             activeAgentId,
           }),
         });
-        if (res.ok) {
-          const data = await res.json();
-          if (data.storageMode === "local-disk" || data.storageMode === "browser-local") {
-            setStorageMode(data.storageMode);
-          }
-        }
       } catch {
         // Silently retain localStorage mirror
       }
@@ -950,6 +932,14 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   const [projectDialog, setProjectDialog] = useState<{ mode: "create" } | { mode: "edit"; id: string } | null>(null);
   const [keptChangeIds, setKeptChangeIds] = useState<string[]>([]);
   const [undoBusy, setUndoBusy] = useState(false);
+  // the desktop updater waits while the agent is running
+  useEffect(() => {
+    const updates = (window as any).desktopApp?.updates;
+    updates?.setBusy?.(isSending);
+    return () => {
+      updates?.setBusy?.(false);
+    };
+  }, [isSending]);
   const [folderManagerSignal, setFolderManagerSignal] = useState(0);
 
   // "@" mentions: look files and folders up while the user types
@@ -1252,23 +1242,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   };
 
 
-  const handleCreateProject = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newProjectName.trim()) return;
-    const created: ChatProject = {
-      id: `proj-${Date.now()}`,
-      name: newProjectName.trim(),
-      systemInstruction: newProjectPrompt.trim(),
-      createdAt: Date.now(),
-    };
-    setProjects((prev) => [created, ...prev]);
-    setActiveProjectId(created.id);
-    setActiveSessionId(null);
-    setNewProjectName("");
-    setNewProjectPrompt("");
-    setIsCreatingProject(false);
-  };
-
   const handleAttachFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = "";
@@ -1297,7 +1270,11 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
       return;
     }
 
-    if (file.name.toLowerCase().endsWith(".pdf")) {
+    if (/\.(pdf|docx?)$/i.test(file.name)) {
+      if (file.size > 20 * 1024 * 1024) {
+        setChatError("Attached document must be under 20MB.");
+        return;
+      }
       const reader = new FileReader();
       reader.onload = async () => {
         if (typeof reader.result !== "string") return;
@@ -1315,17 +1292,17 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
             }),
           });
           const data = await res.json();
-          if (!res.ok) throw new Error(data.error || "Could not extract PDF text.");
-          setAttachedFileText({ name: file.name, content: data.rawScript || data.text || "" });
+          if (!res.ok) throw new Error(data.error || "Could not read the document.");
+          setAttachedFileText({ name: file.name, content: data.extractedText });
         } catch (err: any) {
-          setChatError(err.message || "Failed to read PDF attachment.");
+          setChatError(err.message || "Failed to read the attachment.");
         }
       };
       reader.readAsDataURL(file);
       return;
     }
 
-    setChatError("Supported attachments: .txt, .md, .pdf, or images (.png, .jpg, .webp).");
+    setChatError("Supported attachments: .txt, .md, .pdf, .docx, or images (.png, .jpg, .webp).");
   };
 
   const handleToggleSkill = (id: string) => {
@@ -2067,13 +2044,13 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   }, [sessions, activeProjectId, chatSearch]);
 
   // Pure ChatGPT surface palette mapped cleanly to Day & Night themes
-  const shellBg = isLight ? "#FFFFFF" : "#212121";
-  const sidebarBg = isLight ? "#F9F9F9" : "#171717";
-  const composerBg = isLight ? "#FFFFFF" : "#2F2F2F";
-  const userBubbleBg = isLight ? "#F4F4F4" : "#2F2F2F";
-  const borderCol = isLight ? "#E5E5E7" : "#303030";
+  const shellBg = isLight ? "#FFFFFF" : "#0F1117";
+  const sidebarBg = isLight ? "#F9F9F9" : "#11131A";
+  const composerBg = isLight ? "#FFFFFF" : "#222734";
+  const userBubbleBg = isLight ? "#F4F4F4" : "#222734";
+  const borderCol = isLight ? "#E2E5EB" : "#2A2F3A";
   const mutedText = isLight ? "#52525B" : "#A1A1AA";
-  const primaryText = isLight ? "#0D0D0D" : "#ECECEC";
+  const primaryText = isLight ? "#11131A" : "#E6E8EE";
   const agentCodeBg = isLight ? "#F0F0F0" : "#0B0B0B";
   const agentCardColors = {
     text: primaryText,
@@ -2090,8 +2067,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     border: borderCol,
     accent: theme.accentColor,
     accent2: theme.secondaryAccentColor,
-    panelBg: isLight ? "#FFFFFF" : "#1B1B1B",
-    inputBg: isLight ? "#F5F5F5" : "#171717",
+    panelBg: isLight ? "#FFFFFF" : "#11131A",
+    inputBg: isLight ? "#F0F1F5" : "#11131A",
   };
   const partColors = {
     text: primaryText,
@@ -2099,8 +2076,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     border: borderCol,
     accent: theme.accentColor,
     accent2: theme.secondaryAccentColor,
-    panelBg: isLight ? "#FFFFFF" : "#1B1B1B",
-    inputBg: isLight ? "#F5F5F5" : "#171717",
+    panelBg: isLight ? "#FFFFFF" : "#11131A",
+    inputBg: isLight ? "#F0F1F5" : "#11131A",
     codeBg: agentCodeBg,
   };
   const previewColors = { text: primaryText, muted: mutedText, border: borderCol, codeBg: agentCodeBg, accent: theme.accentColor };
@@ -2158,7 +2135,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
             <div
               className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-xs"
               style={{
-                backgroundColor: isLight ? "#FFFFFF" : "#212121",
+                backgroundColor: isLight ? "#FFFFFF" : "#0F1117",
                 borderColor: borderCol,
               }}
             >
@@ -2283,7 +2260,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                 className="w-full flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl text-xs font-semibold border cursor-pointer transition-colors hover:opacity-90"
                 style={{
                   borderColor: borderCol,
-                  backgroundColor: isLight ? "#FFFFFF" : "#212121",
+                  backgroundColor: isLight ? "#FFFFFF" : "#0F1117",
                   color: primaryText,
                 }}
               >
@@ -2338,7 +2315,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                           backgroundColor: isCurrent
                             ? isLight
                               ? "#E4E4E7"
-                              : "#2F2F2F"
+                              : "#222734"
                             : "transparent",
                           color: isCurrent ? primaryText : mutedText,
                         }}
@@ -2424,7 +2401,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-xl border text-[11px]"
               style={{
                 borderColor: borderCol,
-                backgroundColor: isLight ? "#F8FAFC" : "#1B1B1B",
+                backgroundColor: isLight ? "#F8FAFC" : "#11131A",
                 color: primaryText,
               }}
               title="Switch active specialized Agent or Skill profile"
@@ -2603,7 +2580,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         className="p-3 rounded-2xl border text-left transition-colors hover:opacity-95 cursor-pointer flex items-start gap-2.5"
                         style={{
                           borderColor: isSelectedAgent ? theme.secondaryAccentColor : borderCol,
-                          backgroundColor: isLight ? "#FAFAFB" : "#1B1B1B",
+                          backgroundColor: isLight ? "#FAFAFB" : "#11131A",
                         }}
                       >
                         <div
@@ -3025,7 +3002,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
         <input
           ref={fileInputRef}
           type="file"
-          accept=".txt,.md,.pdf,image/*"
+          accept=".txt,.md,.pdf,.docx,image/*"
           className="hidden"
           onChange={handleAttachFile}
         />
@@ -3208,7 +3185,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                 <div
                   className="absolute bottom-10 left-0 w-[340px] max-h-[75vh] overflow-y-auto rounded-2xl border p-3.5 shadow-2xl z-40 space-y-3 text-xs"
                   style={{
-                    backgroundColor: isLight ? "#FFFFFF" : "#1F1F1F",
+                    backgroundColor: isLight ? "#FFFFFF" : "#181B23",
                     borderColor: borderCol,
                     color: primaryText,
                   }}
@@ -3235,7 +3212,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                     }}
                     className="w-full px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-left cursor-pointer transition-colors hover:opacity-90 disabled:opacity-50"
                     style={{
-                      backgroundColor: isLight ? "#F9FAFB" : "#141414",
+                      backgroundColor: isLight ? "#F9FAFB" : "#0F1117",
                       borderColor: promptInput.trim() ? theme.accentColor : borderCol,
                       color: primaryText,
                     }}
@@ -3293,7 +3270,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                       onChange={(e) => setActiveAgentId(e.target.value || null)}
                       className="w-full rounded-xl border px-2.5 py-1.5 text-xs focus:outline-none"
                       style={{
-                        backgroundColor: isLight ? "#F9FAFB" : "#141414",
+                        backgroundColor: isLight ? "#F9FAFB" : "#0F1117",
                         borderColor: borderCol,
                         color: primaryText,
                       }}
@@ -3319,7 +3296,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                                 ? `${theme.accentColor}15`
                                 : isLight
                                 ? "#F9FAFB"
-                                : "#141414",
+                                : "#0F1117",
                               borderColor: sk.enabled ? theme.accentColor : borderCol,
                               color: primaryText,
                             }}
@@ -3353,7 +3330,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         onChange={(e) => setOutputFocus(e.target.value as any)}
                         className="w-full rounded-xl border px-2.5 py-1.5 text-xs focus:outline-none"
                         style={{
-                          backgroundColor: isLight ? "#F9FAFB" : "#141414",
+                          backgroundColor: isLight ? "#F9FAFB" : "#0F1117",
                           borderColor: borderCol,
                           color: primaryText,
                         }}
@@ -3376,7 +3353,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                           onChange={(e) => setTargetWordVolume(e.target.value)}
                           className="w-full rounded-xl border px-2 py-1.5 text-xs focus:outline-none"
                           style={{
-                            backgroundColor: isLight ? "#F9FAFB" : "#141414",
+                            backgroundColor: isLight ? "#F9FAFB" : "#0F1117",
                             borderColor: borderCol,
                             color: primaryText,
                           }}
@@ -3417,7 +3394,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         placeholder="e.g. Respond in concise bullet points or Urdu Nastaliq script..."
                         className="w-full rounded-xl border px-2.5 py-1.5 text-[11px] focus:outline-none resize-none"
                         style={{
-                          backgroundColor: isLight ? "#F9FAFB" : "#141414",
+                          backgroundColor: isLight ? "#F9FAFB" : "#0F1117",
                           borderColor: borderCol,
                           color: primaryText,
                         }}
@@ -3440,7 +3417,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                 className="h-8 px-3 rounded-full border flex items-center gap-1.5 text-xs font-medium cursor-pointer transition-colors"
                 style={{
                   borderColor: borderCol,
-                  backgroundColor: isLight ? "#F8FAFC" : "#212121",
+                  backgroundColor: isLight ? "#F8FAFC" : "#0F1117",
                   color: primaryText,
                 }}
               >
@@ -3468,7 +3445,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                 <div
                   className="absolute bottom-10 right-0 w-80 max-h-80 overflow-y-auto rounded-2xl border p-2 shadow-2xl z-40 space-y-2 text-xs"
                   style={{
-                    backgroundColor: isLight ? "#FFFFFF" : "#1F1F1F",
+                    backgroundColor: isLight ? "#FFFFFF" : "#181B23",
                     borderColor: borderCol,
                     color: primaryText,
                   }}

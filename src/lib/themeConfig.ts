@@ -12,8 +12,8 @@ export interface ThemeConfig {
   secondaryBgCode: string;
   cardBorder: string;
   cardBorderCode: string;
-  accentColor: string; // Primary accent: #FF073A (Red) or #2774FC (Blue)
-  secondaryAccentColor: string; // Secondary accent: #2774FC (Blue) or #FF073A (Red)
+  accentColor: string; // Studio Indigo
+  secondaryAccentColor: string; // same as the primary accent
   accentText: string;
   accentBg: string;
   inputBg: string;
@@ -26,39 +26,39 @@ export interface ThemeConfig {
   iconColor: string;
 }
 
-export const getThemeConfig = (themeName?: string, brandName: string = "red"): ThemeConfig => {
+// Studio Indigo: one accent. The night shade is a little lighter so it stays visible on dark cards,
+// while white button text keeps a 4.5:1 contrast on both.
+export const getThemeConfig = (themeName?: string): ThemeConfig => {
   const isLight = themeName === "Day" || themeName === "Day Mode";
-  const isBlue = brandName === "blue";
-
-  const primaryColor = isBlue ? "#2774FC" : "#FF073A";
-  const secondaryColor = isBlue ? "#FF073A" : "#2774FC";
+  const primaryColor = isLight ? "#4F46E5" : "#6062EC";
+  const secondaryColor = primaryColor;
 
   if (isLight) {
     return {
       name: "Day Mode",
       isLight: true,
-      rootBg: "bg-[#FAFAFA]",
-      secondaryBg: "bg-[#F5F5F5]",
-      textColor: "text-[#000000]",
-      secondaryTextColor: "text-[#444444]",
-      textColorCode: "#000000",
-      secondaryTextColorCode: "#444444",
+      rootBg: "bg-[#F7F8FA]",
+      secondaryBg: "bg-[#F0F1F5]",
+      textColor: "text-[#111827]",
+      secondaryTextColor: "text-[#4B5563]",
+      textColorCode: "#111827",
+      secondaryTextColorCode: "#4B5563",
       cardBg: "#FFFFFF",
       cardBgCode: "#FFFFFF",
-      secondaryBgCode: "#F5F5F5",
-      cardBorder: "border-[#E5E5E5]",
-      cardBorderCode: "#E5E5E5",
+      secondaryBgCode: "#F0F1F5",
+      cardBorder: "border-[#E2E5EB]",
+      cardBorderCode: "#E2E5EB",
       accentColor: primaryColor,
       secondaryAccentColor: secondaryColor,
-      accentText: "text-[#000000]",
+      accentText: "text-[#111827]",
       accentBg: `bg-[${primaryColor}] text-white`,
-      inputBg: "#F5F5F5",
-      inputBorder: "border-[#E5E5E5]",
+      inputBg: "#F0F1F5",
+      inputBorder: "border-[#E2E5EB]",
       buttonBg: `bg-[${primaryColor}] text-white`,
       buttonText: "text-white",
-      secondaryButtonBg: `bg-[#F5F5F5] text-[#000000] border border-[${secondaryColor}]/40`,
-      secondaryButtonText: "text-[#000000]",
-      badgeBg: "bg-[#F5F5F5] text-[#444444] border border-[#E5E5E5]",
+      secondaryButtonBg: `bg-[#F0F1F5] text-[#111827] border border-[${secondaryColor}]/40`,
+      secondaryButtonText: "text-[#111827]",
+      badgeBg: "bg-[#F0F1F5] text-[#4B5563] border border-[#E2E5EB]",
       iconColor: primaryColor,
     };
   }
@@ -66,41 +66,31 @@ export const getThemeConfig = (themeName?: string, brandName: string = "red"): T
   return {
     name: "Night Mode",
     isLight: false,
-    rootBg: "bg-[#141414]",
-    secondaryBg: "bg-[#0F0F0F]",
-    textColor: "text-white",
-    secondaryTextColor: "text-[#BDBDBD]",
-    textColorCode: "#FFFFFF",
-    secondaryTextColorCode: "#BDBDBD",
-    cardBg: "#1A1A1A",
-    cardBgCode: "#1A1A1A",
-    secondaryBgCode: "#0F0F0F",
+    rootBg: "bg-[#0F1117]",
+    secondaryBg: "bg-[#0B0D12]",
+    textColor: "text-[#E6E8EE]",
+    secondaryTextColor: "text-[#9AA3B2]",
+    textColorCode: "#E6E8EE",
+    secondaryTextColorCode: "#9AA3B2",
+    cardBg: "#181B23",
+    cardBgCode: "#181B23",
+    secondaryBgCode: "#0B0D12",
     cardBorder: "border-transparent",
     cardBorderCode: "transparent",
     accentColor: primaryColor,
     secondaryAccentColor: secondaryColor,
     accentText: "text-white",
     accentBg: `bg-[${primaryColor}] text-white`,
-    inputBg: "#111111",
+    inputBg: "#11131A",
     inputBorder: "border-transparent",
     buttonBg: `bg-[${primaryColor}] text-white`,
     buttonText: "text-white",
-    secondaryButtonBg: "bg-[#111111] text-white border-transparent",
+    secondaryButtonBg: "bg-[#11131A] text-white border-transparent",
     secondaryButtonText: "text-white",
-    badgeBg: "bg-[#111111] text-[#BDBDBD] border-transparent",
+    badgeBg: "bg-[#11131A] text-[#9AA3B2] border-transparent",
     iconColor: primaryColor,
   };
 };
 
-export const NIGHT_THEME = getThemeConfig("Night", "red");
-export const DAY_THEME = getThemeConfig("Day", "red");
-
-export const THEMES: Record<string, ThemeConfig> = {
-  "Night": NIGHT_THEME,
-  "Day": DAY_THEME,
-  "Night Mode": NIGHT_THEME,
-  "Day Mode": DAY_THEME,
-};
-
-
-
+export const NIGHT_THEME = getThemeConfig("Night");
+export const DAY_THEME = getThemeConfig("Day");

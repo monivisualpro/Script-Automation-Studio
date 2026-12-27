@@ -15,6 +15,8 @@
       "@/*": ["./*"]
     },
     "allowImportingTsExtensions": true,
+    "noUnusedLocals": true,
+    "noFallthroughCasesInSwitch": true,
     "noEmit": true
   },
   "include": ["server.ts", "server/**/*.ts", "src/**/*.ts", "src/**/*.tsx", "tests/**/*.ts", "vite.config.ts"],

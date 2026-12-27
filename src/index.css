@@ -1,16 +1,32 @@
 @import "tailwindcss";
 
 :root {
-  --color-primary: #ff073a;
-  --color-secondary: #2774fc;
+  --color-primary: #4F46E5;
+  --color-secondary: #4F46E5;
   --font-studio-stack: "Inter", "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-display-stack: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-mono-stack: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
-[data-brand="blue"] {
-  --color-primary: #2774fc;
-  --color-secondary: #ff073a;
+
+/* `dark:` classes must follow the app's Night/Day switch, not the operating-system setting. */
+@custom-variant dark (&:where(.night-theme, .night-theme *));
+
+:root {
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.16);
+  --surface-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 18px rgba(0, 0, 0, 0.22);
+  --focus-ring: #818CF8;
+}
+body.day-theme {
+  --border-subtle: #E2E5EB;
+  --border-strong: #C3C9D4;
+  --surface-shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 4px 14px rgba(16, 24, 40, 0.06);
+  --focus-ring: #4F46E5;
+  color-scheme: light;
+}
+body.night-theme {
+  color-scheme: dark;
 }
 
 @theme {
@@ -18,6 +34,14 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   --font-display: "Plus Jakarta Sans", "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --font-urdu: "Noto Nastaliq Urdu", serif;
+}
+
+@layer base {
+  *,
+  ::before,
+  ::after {
+    border-color: var(--border-subtle);
+  }
 }
 
 /* Unified Crisp Font System Across Website, Cards, Navbar, Buttons, Modals & Dropdowns */
@@ -64,7 +88,7 @@ td,
 
 body {
   font-family: var(--font-studio-stack);
-  background-color: #141414;
+  background-color: #0F1117;
   color: #FFFFFF;
   line-height: 1.6;
   text-rendering: optimizeLegibility;
@@ -72,14 +96,16 @@ body {
 }
 
 body.day-theme {
-  background-color: #FAFAFA !important;
-  color: #000000 !important;
+  background-color: #F7F8FA !important;
+  color: #111827 !important;
   font-weight: 500;
 }
 
 body.night-theme {
-  background-color: #141414 !important;
-  color: #FFFFFF !important;
+  background-color: #0F1117 !important;
+  color: #E6E8EE !important;
+  --color-primary: #6062EC;
+  --color-secondary: #6062EC;
 }
 
 /* Typography Hierarchy Utilities */
@@ -124,7 +150,7 @@ body.night-theme {
 
 body.day-theme .body-text {
   font-weight: 500;
-  color: #000000;
+  color: #111827;
 }
 
 .secondary-text {
@@ -135,7 +161,7 @@ body.day-theme .body-text {
 }
 
 body.day-theme .secondary-text {
-  color: #000000;
+  color: #111827;
 }
 
 .label-text {
@@ -146,7 +172,7 @@ body.day-theme .secondary-text {
 }
 
 body.day-theme .label-text {
-  color: #000000;
+  color: #111827;
   font-weight: 600;
 }
 
@@ -165,7 +191,7 @@ body.day-theme .label-text {
 }
 
 body.day-theme .caption-text {
-  color: #111111;
+  color: #11131A;
 }
 
 .badge-text {
@@ -179,7 +205,7 @@ body.day-theme .caption-text {
 body.day-theme input,
 body.day-theme select,
 body.day-theme textarea {
-  color: #000000 !important;
+  color: #111827 !important;
   font-weight: 500 !important;
 }
 
@@ -195,10 +221,10 @@ body.day-theme textarea::placeholder {
   height: 6px;
 }
 ::-webkit-scrollbar-track {
-  background: #111111;
+  background: #11131A;
 }
 ::-webkit-scrollbar-thumb {
-  background: #2A2A2A;
+  background: #2A2F3A;
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
@@ -206,7 +232,7 @@ body.day-theme textarea::placeholder {
 }
 
 body.day-theme ::-webkit-scrollbar-track {
-  background: #F5F5F5;
+  background: #F0F1F5;
 }
 body.day-theme ::-webkit-scrollbar-thumb {
   background: #D4D4D4;
@@ -226,7 +252,7 @@ button, input, select, textarea, a {
 select,
 select option {
   font-family: var(--font-studio-stack) !important;
-  background-color: #1A1A1A;
+  background-color: #181B23;
   color: #FFFFFF;
   border: none !important;
 }
@@ -234,58 +260,53 @@ select option {
 body.day-theme select,
 body.day-theme select option {
   background-color: #FFFFFF !important;
-  color: #000000 !important;
+  color: #111827 !important;
 }
 
-/* Night Mode (Black/Dark Theme): Remove borders from all divs, selects, dropdown options, inputs, buttons, cards, headers */
-body:not(.day-theme) *,
-body.night-theme * {
-  border-color: transparent !important;
-}
-
-body:not(.day-theme) select,
-body:not(.day-theme) option,
+/* Night mode keeps a faint hairline instead of removing every border, so cards, inputs and active states are
+   still readable. Inline accent borders (selected tab, active toggle) now show up because nothing forces them
+   to transparent any more. */
 body.night-theme select,
-body.night-theme option {
-  border: none !important;
-  outline: none !important;
-  box-shadow: none !important;
+body:not(.day-theme) select {
+  color-scheme: dark;
 }
 
 /* Unified Enterprise Card / Panel utilities */
 .glass-panel {
-  background-color: #1A1A1A;
-  border-color: transparent;
+  background-color: #181B23;
+  border-color: var(--border-subtle);
+  box-shadow: var(--surface-shadow);
 }
 
 body.day-theme .glass-panel {
   background-color: #FFFFFF !important;
-  border-color: #E5E5E5 !important;
-  color: #000000 !important;
+  border-color: #E2E5EB !important;
+  color: #111827 !important;
 }
 
 .glass-card {
-  background-color: #1A1A1A;
-  border-color: transparent;
+  background-color: #181B23;
+  border-color: var(--border-subtle);
+  box-shadow: var(--surface-shadow);
 }
 
 body.day-theme .glass-card {
   background-color: #FFFFFF !important;
-  border-color: #E5E5E5 !important;
-  color: #000000 !important;
+  border-color: #E2E5EB !important;
+  color: #111827 !important;
 }
 
 .glass-button {
-  background-color: #111111;
-  border-color: transparent;
+  background-color: #11131A;
+  border-color: var(--border-subtle);
   color: #FFFFFF;
   font-weight: 600;
 }
 
 body.day-theme .glass-button {
-  background-color: #F5F5F5 !important;
-  border-color: #E5E5E5 !important;
-  color: #000000 !important;
+  background-color: #F0F1F5 !important;
+  border-color: #E2E5EB !important;
+  color: #111827 !important;
   font-weight: 600 !important;
 }
 
@@ -296,19 +317,19 @@ body.day-theme .glass-button {
 
 body.day-theme .glass-button:hover:not(:disabled) {
   border-color: var(--color-secondary) !important;
-  color: #000000 !important;
+  color: #111827 !important;
 }
 
 .glass-input {
-  background-color: #111111;
-  border-color: transparent;
+  background-color: #11131A;
+  border-color: var(--border-subtle);
   color: #FFFFFF;
 }
 
 body.day-theme .glass-input {
-  background-color: #F5F5F5 !important;
-  border-color: #E5E5E5 !important;
-  color: #000000 !important;
+  background-color: #F0F1F5 !important;
+  border-color: #E2E5EB !important;
+  color: #111827 !important;
   font-weight: 500 !important;
 }
 
@@ -317,10 +338,69 @@ body.day-theme .glass-input::placeholder {
 }
 
 .glass-input:focus {
-  border-color: var(--color-secondary) !important;
-  outline: none !important;
+  border-color: var(--focus-ring) !important;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus-ring) 28%, transparent);
 }
 
 .glow-on-hover:hover:not(:disabled) {
   opacity: 0.95 !important;
+}
+
+/* ---------- Accessibility & polish ---------- */
+
+/* Visible keyboard focus everywhere (mouse clicks do not show it). */
+:where(button, a, input, select, textarea, summary, [role="button"], [role="tab"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+  border-radius: 8px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--color-secondary) 38%, transparent);
+  color: inherit;
+}
+
+button:disabled,
+[aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Firefox / standards scrollbars (WebKit rules above cover Chromium and Electron). */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: #2A2F3A transparent;
+}
+body.day-theme * {
+  scrollbar-color: #C3C9D4 transparent;
+}
+
+/* People who ask their system for less motion get no bouncing/pulsing/transition effects. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* ---------- Relaxed desktop layout (1024px and wider): roomier cards, panels and dialogs ---------- */
+@media (min-width: 1024px) {
+  .glass-card.p-3, .glass-card.p-3\.5, .glass-panel.p-3 { padding: 1.125rem; }
+  .glass-card.p-4, .glass-panel.p-4, .rounded-2xl.border.p-4 { padding: 1.5rem; }
+  .glass-card.p-5, .glass-panel.p-5 { padding: 1.75rem; }
+  .rounded-2xl.border.p-3\.5 { padding: 1.25rem; }
+  .glass-card > .px-4.py-3 { padding: 1rem 1.5rem; }
+
+  [role="dialog"] { padding: 2.5rem; }
+  [role="dialog"] > .max-w-md { max-width: 32rem; }
+  [role="dialog"] > .max-w-xl { max-width: 44rem; }
+  [role="dialog"] > .max-w-2xl { max-width: 52rem; }
+  [role="dialog"] > .max-w-5xl { max-width: 72rem; }
+  [role="dialog"] > div.p-6 { padding: 2.5rem; }
+  [role="dialog"] .overflow-y-auto.p-4,
+  [role="dialog"] .overflow-y-auto.p-5 { padding: 1.75rem; }
 }

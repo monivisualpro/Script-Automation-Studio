@@ -1,7 +1,7 @@
 {
   "name": "script-automation-studio",
   "private": true,
-  "version": "1.2.0",
+  "version": "0.0.0",
   "description": "Cross-platform desktop AI script rephrasing, storyboard prompt & production suite",
   "author": "Muhammad Tehseen Irshad <support@monivisualpro.local>",
   "homepage": "https://github.com/monivisualpro/Script-Automation-Studio",
@@ -17,12 +17,15 @@
     "dist:win": "npm run build && electron-builder --win --publish never",
     "dist:mac": "npm run build && electron-builder --mac --publish never",
     "dist:linux": "npm run build && electron-builder --linux --publish never",
-    "test": "tsx --test tests/*.test.ts"
+    "test": "tsx --test tests/*.test.ts",
+    "e2e": "node e2e/run.mjs",
+    "e2e:install": "playwright install chromium"
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
     "dotenv": "^17.2.3",
-    "express": "^4.21.2"
+    "express": "^4.21.2",
+    "pdfjs-dist": "^4.10.38"
   },
   "devDependencies": {
     "@tailwindcss/vite": "^4.1.14",
@@ -35,6 +38,7 @@
     "esbuild": "^0.25.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
+    "playwright": "^1.49.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "tailwindcss": "^4.1.14",
@@ -121,6 +125,12 @@
       "target": [
         {
           "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "AppImage",
           "arch": [
             "x64"
           ]

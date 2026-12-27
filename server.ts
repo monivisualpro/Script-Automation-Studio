@@ -3,10 +3,13 @@ import fs from "fs";
 import path from "path";
 import { GoogleGenAI, Type } from "@google/genai";
 import dotenv from "dotenv";
-import { maskApiKey } from "./server/encryption.js";
+import { maskApiKey } from "./server/apiKeyMask.js";
 import { removeRepeatedContent, looksLooped } from "./server/textDedupe.ts";
 import { timestampDirective } from "./server/timestamps.ts";
-import { clampSceneCount, splitIntoBeats, pickBatchSize, chunkRanges, pickBatchScenes, normalizeSceneText } from "./server/sceneBatching.ts";
+import { generateScenes } from "./server/sceneGenerator.ts";
+import { createAccessGuard } from "./server/accessGuard.ts";
+import { generateLongScript, LONG_SCRIPT_THRESHOLD } from "./server/longScript.ts";
+import { clampSceneCount, splitIntoBeats, pickBatchSize, pickBatchScenes, normalizeSceneText } from "./server/sceneBatching.ts";
 import { validateSafeExternalUrl } from "./server/urlValidator.js";
 import {
   executeMultiProviderGeneration,
@@ -17,7 +20,6 @@ import {
   AIProviderType,
   formatProviderErrorMessage,
   sanitizeApiKey,
-  createGeminiSdkClient,
   extractJsonObject,
 } from "./server/multiProvider.js";
 import {
@@ -30,10 +32,25 @@ import {
   cancelModelDownload,
   setCustomModelsDirectory,
   setCustomEngineDirectory,
+  getSkillsDir,
+  getHistoryDir,
 } from "./server/localEngine.js";
 import { pickFolderNative } from "./server/workspace.ts";
+import { buildSkillsBlockForChat } from "./server/skillsLibrary.ts";
+import { registerSkillsRoutes } from "./server/skillsRoutes.ts";
+import { extractDocumentText, DocumentError, MAX_DOCUMENT_BYTES } from "./server/documentText.ts";
+import { registerHistoryRoutes } from "./server/historyRoutes.ts";
+import {
+  detectBackend,
+  getElectronSafeStorage,
+  protectValue,
+  unprotectEnv,
+  summarizeEnvFile,
+  type SecretBackend,
+} from "./server/secretStore.ts";
 import {
   scanLinkedSkillFolders,
+  getLinkedSkillFolders,
   addLinkedSkillFolder,
   removeLinkedSkillFolder,
 } from "./server/localSkills.js";
@@ -54,6 +71,21 @@ process.on("unhandledRejection", (err) => {
 
 const app = express();
 
+// The desktop updater must not install while work is running.
+let requestsInFlight = 0;
+app.use((req, res, next) => {
+  if (req.method === "POST" && req.path.startsWith("/api/")) {
+    requestsInFlight++;
+    res.once("close", () => requestsInFlight--);
+  }
+  next();
+});
+
+export function getBusyReason(): string {
+  if (getLocalEngineStatus().download.active) return "A model is still downloading.";
+  return requestsInFlight > 0 ? "The app is still working on a task." : "";
+}
+
 // Security: never expose raw SDK/server errors to clients or logs.
 // In particular, provider errors can sometimes contain request metadata.
 function safeErrorMessage(error: unknown): string {
@@ -70,21 +102,27 @@ app.disable("x-powered-by");
 
 // Security Headers & Content-Security-Policy
 app.use((_req, res, next) => {
+  const isProduction = process.env.NODE_ENV === "production";
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
   res.setHeader("Permissions-Policy", "camera=(), microphone=(self), geolocation=()");
+  res.setHeader("Cross-Origin-Opener-Policy", "same-origin");
   res.setHeader(
     "Content-Security-Policy",
     [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
+      // 'unsafe-eval' is only needed by the Vite dev server; the production build does not use it.
+      `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
       "connect-src 'self' https://*.googleapis.com https://api.openai.com https://api.anthropic.com http://127.0.0.1:* http://localhost:*",
-      "img-src 'self' data: blob: https://api.dicebear.com https://images.unsplash.com",
+      "img-src 'self' data: blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",
       "media-src 'self' blob: data:",
+      "object-src 'none'",
+      "base-uri 'self'",
+      "form-action 'self'",
       "frame-src 'self'",
-      "frame-ancestors 'self' http://localhost:* http://127.0.0.1:* https://*.google.com https://*.googleusercontent.com"
+      "frame-ancestors 'self'",
     ].join("; ")
   );
   next();
@@ -96,6 +134,9 @@ const isElectron = Boolean(process.versions?.electron);
 // unless the operator explicitly opts in (HOST=0.0.0.0, e.g. inside Docker).
 const HOST = isElectron ? "127.0.0.1" : (process.env.HOST || "").trim() || "127.0.0.1";
 const IS_LOOPBACK_ONLY = HOST === "127.0.0.1" || HOST === "localhost" || HOST === "::1";
+
+// Optional password when the app is reachable from other machines (see server/accessGuard.ts and .env.example).
+app.use(createAccessGuard(process.env.APP_ACCESS_PASSWORD, !IS_LOOPBACK_ONLY) as express.RequestHandler);
 let httpServer: HttpServer | null = null;
 let serverStartPromise: Promise<HttpServer> | null = null;
 
@@ -145,11 +186,6 @@ app.use((err: any, _req: express.Request, res: express.Response, next: express.N
   }
   return next(err);
 });
-
-// Local Desktop App — No artificial API throttling or usage limits
-const apiRateLimiter: express.RequestHandler = (_req, _res, next) => next();
-const writeRateLimiter: express.RequestHandler = (_req, _res, next) => next();
-const aiBurstLimiter: express.RequestHandler = (_req, _res, next) => next();
 
 // 100% Pure Cross-Platform Desktop Mode (Windows, Linux, macOS)
 export const isStandaloneMode = true;
@@ -290,120 +326,6 @@ async function verifyUserAuth(req: AuthenticatedRequest, _res: express.Response,
   return next();
 }
 
-// Helper to format Gemini API errors into clean, human-friendly messages
-function formatGeminiErrorMessage(err: any): string {
-  if (!err) return "Unknown Gemini API error";
-  const errStr = typeof err === "string" ? err : (err.message || JSON.stringify(err));
-  
-  if (errStr.includes("API_KEY_SERVICE_BLOCKED")) {
-    return "API Key Restriction Blocked: Your API key has restrictions that block the Gemini API (or HTTP-referrer/IP limits that block server requests). Create a new unrestricted key at https://aistudio.google.com/api-keys and paste it in Configure AI Provider.";
-  }
-  
-  if (errStr.includes("API keys are not supported by this API")) {
-    return "API Key Configuration Error: This key cannot access the Gemini API. Create a Gemini API key at https://aistudio.google.com/api-keys and paste it in Configure AI Provider.";
-  }
-  
-  if (errStr.includes("API_KEY_INVALID") || errStr.includes("API key not valid")) {
-    return "Invalid API Key: The provided API key is invalid or has been revoked. Please check your Gemini API key, or create a new one at https://aistudio.google.com/api-keys.";
-  }
-
-  if (errStr.includes("RESOURCE_EXHAUSTED") || /\b429\b/.test(errStr)) {
-    return "Rate Limit / Quota Exceeded (429): You have exceeded your Gemini API quota or rate limit. Please try again shortly or check your API quota.";
-  }
-
-  try {
-    const jsonMatch = errStr.match(/\{[\s\S]*\}/);
-    if (jsonMatch) {
-      const parsed = JSON.parse(jsonMatch[0]);
-      if (parsed.error?.message) {
-        if (parsed.error.details?.[0]?.reason === "API_KEY_SERVICE_BLOCKED") {
-          return "API Key Restriction Blocked: Your Google API key is restricted and does not allow the Generative Language API. Please create an unrestricted Gemini API key at https://aistudio.google.com/api-keys.";
-        }
-        return parsed.error.message;
-      }
-    }
-  } catch (_e) {}
-
-  return err.message || errStr;
-}
-
-// Wrapper to call Gemini API with automatic retry and exponential backoff using user's AI client
-async function generateContentWithRetry(ai: GoogleGenAI, params: any, maxRetries = 3, delayMs = 1500) {
-  let attempt = 0;
-  let activeAi = ai;
-  let triedVertexExpress = false;
-  while (true) {
-    try {
-      return await activeAi.models.generateContent(params);
-    } catch (error: any) {
-      const errStr = String(error?.message || error);
-      const rawKey = (activeAi as any)?.apiKey || "";
-      if (
-        !triedVertexExpress &&
-        typeof rawKey === "string" &&
-        rawKey.startsWith("AQ.") &&
-        (errStr.includes("API_KEY_INVALID") ||
-          errStr.includes("API key not valid") ||
-          errStr.includes("API keys are not supported") ||
-          errStr.includes("UNAUTHENTICATED") ||
-          errStr.includes("PERMISSION_DENIED"))
-      ) {
-        triedVertexExpress = true;
-        activeAi = createGeminiSdkClient(rawKey, true);
-        continue;
-      }
-
-      attempt++;
-      logSafeError(`Gemini API call failed (attempt ${attempt}/${maxRetries}):`, error);
-
-      // Fail fast on fatal auth / permission / restriction errors
-      if (
-        errStr.includes("API_KEY_SERVICE_BLOCKED") ||
-        errStr.includes("API_KEY_INVALID") ||
-        errStr.includes("UNAUTHENTICATED") ||
-        errStr.includes("PERMISSION_DENIED")
-      ) {
-        throw new Error(formatGeminiErrorMessage(error));
-      }
-
-      // Check if the error is due to model availability (e.g. model not found or unsupported)
-      const errLower = errStr.toLowerCase();
-      const isAvailabilityError = 
-        errLower.includes("not found") || 
-        errLower.includes("not_found") || 
-        errLower.includes("not supported") || 
-        errLower.includes("unsupported") || 
-        errLower.includes("404") ||
-        errLower.includes("invalid model") ||
-        errLower.includes("model is deprecated");
-
-      if (isAvailabilityError) {
-        if (params.model === "gemini-3.1-flash-lite") {
-          console.warn("Model gemini-3.1-flash-lite is not found/unsupported. Falling back to gemini-3.6-flash.");
-          params.model = "gemini-3.6-flash";
-        } else if (params.model === "gemini-3.6-flash") {
-          console.warn("Model gemini-3.6-flash is not found/unsupported. Falling back to gemini-3.1-flash-lite.");
-          params.model = "gemini-3.1-flash-lite";
-        }
-      }
-
-      // Only transient failures are worth retrying. A 400 (bad request / blocked prompt) will fail
-      // identically every time and just burns quota and makes the user wait.
-      const isTransient =
-        isAvailabilityError ||
-        /\b(429|500|502|503|504)\b/.test(errStr) ||
-        /RESOURCE_EXHAUSTED|UNAVAILABLE|DEADLINE_EXCEEDED|INTERNAL|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|fetch failed|socket hang up|overloaded/i.test(errStr);
-      if (!isTransient || attempt >= maxRetries) {
-        throw new Error(formatGeminiErrorMessage(error));
-      }
-
-      const backoff = delayMs * Math.pow(2.2, attempt - 1);
-      console.log(`Transient Gemini API error detected. Retrying in ${Math.round(backoff)}ms...`);
-      await new Promise((resolve) => setTimeout(resolve, backoff));
-    }
-  }
-}
-
 const ALLOWED_LOCAL_ENV_KEYS = new Set([
   "AI_PROVIDER",
   "GEMINI_API_KEY",
@@ -413,7 +335,28 @@ const ALLOWED_LOCAL_ENV_KEYS = new Set([
   "LOCAL_LLM_MODEL",
 ]);
 
-function upsertLocalEnvFile(updates: Record<string, string>): void {
+// Keys are protected with the system's own encryption when possible (see server/secretStore.ts).
+let cachedSecretBackend: SecretBackend | null | undefined;
+function getSecretBackend(): SecretBackend | null {
+  if (cachedSecretBackend === undefined) {
+    cachedSecretBackend = detectBackend({
+      electronSafeStorage: getElectronSafeStorage(),
+      disabled: (process.env.SECURE_KEYS || "").trim().toLowerCase() === "off",
+    });
+  }
+  return cachedSecretBackend;
+}
+
+function readEnvFileText(): string {
+  try {
+    return fs.readFileSync(path.resolve(process.cwd(), ".env"), "utf8");
+  } catch {
+    return "";
+  }
+}
+
+/** `fileValues` holds what is written to .env when it differs from the value used in memory (protected keys). */
+function upsertLocalEnvFile(updates: Record<string, string>, fileValues: Record<string, string> = {}): void {
   const envPath = path.resolve(process.cwd(), ".env");
   const eol = process.platform === "win32" ? "\r\n" : "\n";
   let lines: string[] = [];
@@ -436,6 +379,10 @@ function upsertLocalEnvFile(updates: Record<string, string>): void {
     }
   }
 
+  const storedValue = (key: string): string => {
+    const override = fileValues[key];
+    return typeof override === "string" ? override.replace(/[\r\n]/g, "") : sanitizedUpdates[key];
+  };
   const remainingKeys = new Set(Object.keys(sanitizedUpdates));
   const nextLines = lines.map((line) => {
     const trimmed = line.trim();
@@ -445,13 +392,13 @@ function upsertLocalEnvFile(updates: Record<string, string>): void {
     const key = trimmed.slice(0, eqIdx).trim();
     if (remainingKeys.has(key)) {
       remainingKeys.delete(key);
-      return `${key}=${sanitizedUpdates[key]}`;
+      return `${key}=${storedValue(key)}`;
     }
     return line;
   });
 
   for (const key of remainingKeys) {
-    nextLines.push(`${key}=${sanitizedUpdates[key]}`);
+    nextLines.push(`${key}=${storedValue(key)}`);
   }
 
   fs.writeFileSync(envPath, nextLines.join(eol), { encoding: "utf8", mode: 0o600 });
@@ -480,7 +427,7 @@ function getStandaloneEnvKeySummary() {
 }
 
 // Local Desktop Provider Key Management Endpoints
-app.post("/api/user/save-key", writeRateLimiter, async (req, res) => {
+app.post("/api/user/save-key", async (req, res) => {
   try {
     const { provider = "gemini", apiKey = "", baseUrl = "", model = "", saveToEnv = true } = req.body;
     const providerType = (provider || "gemini").toLowerCase() as AIProviderType;
@@ -515,6 +462,7 @@ app.post("/api/user/save-key", writeRateLimiter, async (req, res) => {
     }
 
     let savedToEnvFile = false;
+    let keyProtection: { protected: boolean; backend: string | null; reason?: string } | null = null;
     if (saveToEnv !== false) {
       const envUpdates: Record<string, string> = { AI_PROVIDER: providerType };
       if (providerType === "gemini" && trimmedKey) envUpdates.GEMINI_API_KEY = trimmedKey;
@@ -524,7 +472,14 @@ app.post("/api/user/save-key", writeRateLimiter, async (req, res) => {
         if (trimmedBaseUrl) envUpdates.LOCAL_LLM_URL = trimmedBaseUrl;
         if (trimmedModel) envUpdates.LOCAL_LLM_MODEL = trimmedModel;
       }
-      upsertLocalEnvFile(envUpdates);
+      const secretName = providerType === "gemini" ? "GEMINI_API_KEY" : providerType === "openai" ? "OPENAI_API_KEY" : providerType === "claude" ? "ANTHROPIC_API_KEY" : "";
+      if (secretName && trimmedKey) {
+        const prot = await protectValue(trimmedKey, getSecretBackend());
+        keyProtection = { protected: prot.protected, backend: getSecretBackend()?.label ?? null, reason: prot.reason };
+        upsertLocalEnvFile(envUpdates, { [secretName]: prot.stored });
+      } else {
+        upsertLocalEnvFile(envUpdates);
+      }
       savedToEnvFile = true;
     }
 
@@ -532,6 +487,7 @@ app.post("/api/user/save-key", writeRateLimiter, async (req, res) => {
       success: true,
       activeProvider: providerType,
       savedToEnvFile,
+      keyProtection,
       apiKeyMasked: providerType === "local" ? `Local (${trimmedBaseUrl || "http://127.0.0.1:1279/v1"})` : maskApiKey(trimmedKey),
     });
   } catch (error: any) {
@@ -544,7 +500,50 @@ app.get("/api/user/profile-status", async (_req, res) => {
   return res.json({ standalone: true, desktopOnly: true, hasApiKey: true });
 });
 
-app.post("/api/user/remove-key", writeRateLimiter, async (req, res) => {
+// Key protection status and "protect the keys I saved earlier".
+app.get("/api/user/key-protection", (_req, res) => {
+  const backend = getSecretBackend();
+  const { protectedKeys, plainKeys } = summarizeEnvFile(readEnvFileText());
+  res.json({
+    available: Boolean(backend),
+    backend: backend?.label ?? null,
+    disabled: (process.env.SECURE_KEYS || "").trim().toLowerCase() === "off",
+    protectedKeys,
+    plainKeys,
+  });
+});
+
+app.post("/api/user/protect-keys", async (_req, res) => {
+  try {
+    const backend = getSecretBackend();
+    if (!backend) {
+      return res.status(400).json({ error: "This system cannot protect keys (no Windows account encryption or OS keychain available)." });
+    }
+    const { plainKeys } = summarizeEnvFile(readEnvFileText());
+    const fileValues: Record<string, string> = {};
+    const updates: Record<string, string> = {};
+    const problems: string[] = [];
+    for (const key of plainKeys) {
+      const plain = sanitizeApiKey(process.env[key]);
+      if (!plain) continue;
+      const prot = await protectValue(plain, backend);
+      if (prot.protected) {
+        fileValues[key] = prot.stored;
+        updates[key] = plain;
+      } else if (prot.reason) {
+        problems.push(`${key}: ${prot.reason}`);
+      }
+    }
+    if (Object.keys(updates).length > 0) upsertLocalEnvFile(updates, fileValues);
+    const after = summarizeEnvFile(readEnvFileText());
+    return res.json({ success: true, protectedNow: Object.keys(updates), problems, ...after, backend: backend.label });
+  } catch (err: any) {
+    logSafeError("protect-keys failed:", err);
+    return res.status(500).json({ error: err?.message || "Could not protect the keys." });
+  }
+});
+
+app.post("/api/user/remove-key", async (req, res) => {
   try {
     const targetProvider = String(req.body?.provider || "all").toLowerCase();
     const envUpdates: Record<string, string> = {};
@@ -590,7 +589,7 @@ app.get("/api/local-engine/status", (_req, res) => {
   return res.json(getLocalEngineStatus());
 });
 
-app.post("/api/local-engine/start", writeRateLimiter, async (req, res) => {
+app.post("/api/local-engine/start", async (req, res) => {
   try {
     const { modelRelativePath, computeMode, gpuLayers, contextSize, threads, port, async: isAsync } = req.body || {};
     const status = await startLocalEngine({
@@ -613,7 +612,7 @@ app.post("/api/local-engine/stop", async (_req, res) => {
   return res.json({ success: true, status: getLocalEngineStatus() });
 });
 
-app.post("/api/local-engine/download-model", writeRateLimiter, async (req, res) => {
+app.post("/api/local-engine/download-model", async (req, res) => {
   try {
     const { url, fileName } = req.body || {};
     const download = await startModelDownload(url, fileName);
@@ -628,7 +627,7 @@ app.post("/api/local-engine/cancel-download", (_req, res) => {
   return res.json({ success: true, status: getLocalEngineStatus() });
 });
 
-app.post("/api/local-engine/models-dir", writeRateLimiter, (req, res) => {
+app.post("/api/local-engine/models-dir", (req, res) => {
   try {
     const { directoryPath } = req.body || {};
     const status = setCustomModelsDirectory(typeof directoryPath === "string" ? directoryPath : "");
@@ -638,8 +637,19 @@ app.post("/api/local-engine/models-dir", writeRateLimiter, (req, res) => {
   }
 });
 
+// History of generated scripts and storyboards (see server/historyStore.ts)
+registerHistoryRoutes(app, { getDir: getHistoryDir, logError: logSafeError });
+
+// Skills library routes + service (see server/skillsRoutes.ts). `listSkills` feeds the chat prompt and the agent.
+const { listSkills } = registerSkillsRoutes(app, {
+  getSkillsDir,
+  getLinkedFolders: getLinkedSkillFolders,
+  pickFolder: pickFolderNative,
+  logError: logSafeError,
+});
+
 // Engine folder = one folder that holds bin/ (llama-server) and models/ (.gguf). Pick it with the OS dialog or paste a path.
-app.post("/api/local-engine/engine-dir", writeRateLimiter, (req, res) => {
+app.post("/api/local-engine/engine-dir", (req, res) => {
   try {
     const { directoryPath } = req.body || {};
     const status = setCustomEngineDirectory(typeof directoryPath === "string" ? directoryPath : "");
@@ -650,7 +660,7 @@ app.post("/api/local-engine/engine-dir", writeRateLimiter, (req, res) => {
 });
 
 let enginePickerOpen = false;
-app.post("/api/local-engine/pick-folder", writeRateLimiter, async (req, res) => {
+app.post("/api/local-engine/pick-folder", async (req, res) => {
   if (enginePickerOpen) return res.status(409).json({ error: "A folder dialog is already open." });
   enginePickerOpen = true;
   try {
@@ -673,7 +683,7 @@ app.get("/api/local-skills", (_req, res) => {
   return res.json(scanLinkedSkillFolders());
 });
 
-app.post("/api/local-skills/link", writeRateLimiter, (req, res) => {
+app.post("/api/local-skills/link", (req, res) => {
   try {
     const { directoryPath } = req.body || {};
     if (typeof directoryPath !== "string" || !directoryPath.trim()) {
@@ -686,7 +696,7 @@ app.post("/api/local-skills/link", writeRateLimiter, (req, res) => {
   }
 });
 
-app.post("/api/local-skills/unlink", writeRateLimiter, (req, res) => {
+app.post("/api/local-skills/unlink", (req, res) => {
   const { directoryPath } = req.body || {};
   const result = removeLinkedSkillFolder(typeof directoryPath === "string" ? directoryPath : "");
   return res.json({ success: true, ...result });
@@ -729,7 +739,7 @@ app.get("/api/user/available-models", verifyUserAuth as express.RequestHandler, 
       const localList: Array<{ id: string; displayName: string; providerType: "local"; baseUrl?: string }> = [];
       const addUnique = (id: string, displayName: string, baseUrl?: string) => {
         const cleanId = (id || "").trim();
-        if (!cleanId || seen.has(cleanId)) return;
+        if (!cleanId || seen.has(cleanId) || /mmproj/i.test(cleanId)) return;
         seen.add(cleanId);
         localList.push({ id: cleanId, displayName, providerType: "local", baseUrl });
       };
@@ -748,7 +758,7 @@ app.get("/api/user/available-models", verifyUserAuth as express.RequestHandler, 
       for (const m of listDetectedModels()) {
         addUnique(
           m.fileName,
-          `Built-In Folder GGUF: ${m.fileName} (${m.sizeFormatted})`,
+          `Built-In Folder GGUF: ${m.fileName} (${m.sizeFormatted}${m.mmprojPath ? ", vision" : ""})`,
           builtInUrl
         );
       }
@@ -894,7 +904,7 @@ app.get("/api/user/available-models", verifyUserAuth as express.RequestHandler, 
 
 const LOCAL_MODEL_SETTINGS_FILE = path.resolve(process.cwd(), ".studio-data", "model-settings.json");
 
-app.post("/api/user/model-settings", writeRateLimiter, async (req, res) => {
+app.post("/api/user/model-settings", async (req, res) => {
   try {
     const { modelSettings } = req.body;
     if (!modelSettings || typeof modelSettings !== "object") {
@@ -1042,23 +1052,27 @@ function countScriptWords(text: string): number {
 }
 
 // Protected AI Script Generation API Routes
-app.post("/api/generate", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/generate", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const {
       rawScript,
       transformation,
       language,
-      voicePersona,
+      voicePersona: rawVoicePersona,
       topicNiche,
       targetAudience,
       wordCount,
       greetingsPrefix,
       includeHooksBodyConclusion,
       customHook,
-      tutorialTone,
+      tutorialTone: rawTutorialTone,
       fastLiteMode,
       selectedCountries,
     } = req.body;
+    // The app always sends these, but other callers (scripts, tests) may leave them out: use sensible defaults
+    // instead of crashing with "Cannot read properties of undefined".
+    const voicePersona: string = typeof rawVoicePersona === "string" && rawVoicePersona.trim() ? rawVoicePersona.trim() : "female";
+    const tutorialTone: string = typeof rawTutorialTone === "string" && rawTutorialTone.trim() ? rawTutorialTone.trim() : "Warm Friendly Conversational";
 
     if (!rawScript || typeof rawScript !== "string" || rawScript.trim() === "") {
       return res.status(400).json({ error: "Source script is required." });
@@ -1260,7 +1274,7 @@ ${islamicInstruction}
     - Every sentence and every paragraph must say something NEW. Never repeat, restate, or re-paste a sentence or paragraph that already appeared earlier in the script.
     - Each Body section must cover a DIFFERENT point. If you run out of new material before the word target, finish the Conclusion and stop - a slightly shorter script is far better than a repeated one.
 
-Ensure the output is strictly the polished script itself, completely ready to read or perform, containing zero meta-commentary, zero word-count notes, and zero "Sure, here is your script" preamble. Just output the final polished script.
+${fastLiteMode ? "FAST LITE MODE (ON): output ONLY the plain spoken voiceover text. Do NOT add B-roll or visual notes, camera directions, bracketed cues, sound/music cues, emojis or stage directions.\n\n" : ""}Ensure the output is strictly the polished script itself, completely ready to read or perform, containing zero meta-commentary, zero word-count notes, and zero "Sure, here is your script" preamble. Just output the final polished script.
 `;
 
       const structureDirectivePrompt = useHooksBodyConclusion
@@ -1283,31 +1297,96 @@ Ensure the output is 100% plagiarism-free, customized for a ${voicePersona} spea
 
       // Local models get a token cap sized to the target so a looping model cannot repeat itself until the context is full.
       const firstPassMaxTokens = Math.min(16000, Math.round(targetWords * 4.5) + 600);
-      const genResult = streaming
-        ? await executeMultiProviderChatStream(
-            {
-              messages: [{ role: "user", content: prompt }],
-              systemInstruction,
-              model: modelToUse,
-              temperature: 0.78,
-              maxTokens: firstPassMaxTokens,
-              userAiClient: ai,
-              providerConfig,
-              fallbackApiKey: req.userApiKey,
-              signal: genAbort.signal,
-            },
-            { onDelta: (text) => sendStreamEvent({ type: "delta", text }) }
-          )
-        : await executeMultiProviderGeneration({
-            prompt,
-            systemInstruction,
-            model: modelToUse,
-            temperature: 0.78,
-            maxTokens: firstPassMaxTokens,
-            userAiClient: ai,
-            providerConfig,
-            fallbackApiKey: req.userApiKey,
-          });
+      // Long targets are written part by part (one pass stops early or loops); short ones stay a single pass.
+      let genResult: { text: string };
+      if (targetWords > LONG_SCRIPT_THRESHOLD) {
+        const audienceLabel = getTargetAudienceDirective(targetAudience).label;
+        const contextLine = `a voiceover script in ${selectedLangMeta.name}, "${transOpt}" format, for a ${voicePersona} speaker, target audience "${audienceLabel}", "${tutorialTone}" tone${nicheDirective.isAuto ? "" : `, "${nicheDirective.label}" niche`}`;
+        const sectionSystem = `You are a professional scriptwriter. Always write in ${selectedLangMeta.name}. Output ONLY the spoken script text of the requested part: no markdown, no headings, no part labels, no notes.`;
+        const callModel = async (promptText: string, maxTokens: number, temperature: number, onDelta?: (t: string) => void): Promise<string> => {
+          const base = { systemInstruction: sectionSystem, model: modelToUse, temperature, maxTokens, userAiClient: ai, providerConfig, fallbackApiKey: req.userApiKey };
+          if (onDelta) {
+            const out = await executeMultiProviderChatStream({ ...base, messages: [{ role: "user", content: promptText }], signal: genAbort.signal }, { onDelta });
+            return out.text;
+          }
+          return (await executeMultiProviderGeneration({ ...base, prompt: promptText })).text;
+        };
+        let wordsDone = 0;
+        const long = await generateLongScript({
+          targetWords,
+          rawScript,
+          signal: genAbort.signal,
+          makeOutline: async (plans) => {
+            const text = await callModel(
+              `Write exactly ${plans.length} short section titles (max 8 words each, in ${selectedLangMeta.name}), one per line, numbered, for a long script about this material:\n"""\n${rawScript.slice(0, 5000)}\n"""`,
+              400,
+              0.5
+            );
+            return text.split(/\r?\n/).map((l) => l.replace(/^\s*(?:\d+[.)\-:]|[-*•])\s*/, "").trim()).filter(Boolean).slice(0, plans.length);
+          },
+          onSectionStart: (plan) => {
+            sendStreamEvent({ type: "status", stage: "section", index: plan.index + 1, total: plan.total, words: wordsDone, target: targetWords });
+            if (plan.index > 0) sendStreamEvent({ type: "delta", text: "\n\n" });
+          },
+          onSectionDone: (_plan, _text, soFar) => {
+            wordsDone = soFar;
+          },
+          writeSection: async (info) => {
+            const lo = Math.round(info.words * 0.9);
+            const hi = Math.round(info.words * 1.1);
+            const role =
+              info.role === "intro"
+                ? `This is the OPENING part.${useHooksBodyConclusion ? " Start with a strong hook" : ""}${greetingsPrefix && greetingsPrefix !== "None" ? ` and the greeting "${greetingsPrefix}"` : ""}. Do NOT conclude or say goodbye.`
+                : info.role === "outro"
+                ? `This is the FINAL part. Bring the story to a satisfying end${useHooksBodyConclusion ? " and finish with a short subscribe call-to-action" : ""}.`
+                : "This is a MIDDLE part. Do NOT greet, do NOT conclude, do NOT say goodbye or thank the audience.";
+            const retryNote =
+              info.retryReason === "too-short"
+                ? `\nIMPORTANT: your last try was too short. Write about ${info.words} words with new details, examples and explanations (between ${lo} and ${hi} words).`
+                : info.retryReason === "repeated"
+                ? "\nIMPORTANT: your last try repeated earlier text. Write completely NEW content that has not been said yet."
+                : "";
+            const promptText = `Write PART ${info.index + 1} of ${info.total} of ONE long script: ${contextLine}. The whole script is about ${targetWords} words; write ONLY this part, about ${info.words} words (between ${lo} and ${hi} words).
+OUTLINE OF THE WHOLE SCRIPT:
+${info.outline.map((t, i) => `${i + 1}. ${t}`).join("\n")}
+${role}
+SOURCE MATERIAL for this part (rewrite in your own words, 100% original; if it is short, add depth, examples and explanation):
+"""
+${info.sourceSlice || rawScript.slice(0, 2500)}
+"""${info.previousTail ? `\nTHE SCRIPT SO FAR ENDS WITH (continue smoothly, never repeat or recap it):\n"""\n${info.previousTail}\n"""` : ""}${retryNote}`;
+            const cap = Math.min(9000, Math.round(info.words * 4.5) + 500);
+            // Only the first try is streamed live; a retry replaces it silently (the final text replaces the draft anyway).
+            return callModel(promptText, cap, 0.75, streaming && !info.retryReason ? (t) => sendStreamEvent({ type: "delta", text: t }) : undefined);
+          },
+        });
+        genResult = { text: long.text };
+      } else {
+            genResult = streaming
+              ? await executeMultiProviderChatStream(
+                  {
+                    messages: [{ role: "user", content: prompt }],
+                    systemInstruction,
+                    model: modelToUse,
+                    temperature: 0.78,
+                    maxTokens: firstPassMaxTokens,
+                    userAiClient: ai,
+                    providerConfig,
+                    fallbackApiKey: req.userApiKey,
+                    signal: genAbort.signal,
+                  },
+                  { onDelta: (text) => sendStreamEvent({ type: "delta", text }) }
+                )
+              : await executeMultiProviderGeneration({
+                  prompt,
+                  systemInstruction,
+                  model: modelToUse,
+                  temperature: 0.78,
+                  maxTokens: firstPassMaxTokens,
+                  userAiClient: ai,
+                  providerConfig,
+                  fallbackApiKey: req.userApiKey,
+                });
+      }
       if (streaming && !genResult.text.trim()) {
         throw new Error("The model returned an empty response. Check the selected model, then try again.");
       }
@@ -1427,7 +1506,7 @@ CRITICAL: Do NOT include word counts, notes, asterisks (*), markdown, or explana
 });
 
 // Generate a script draft based on a Topic & Word Count limit
-app.post("/api/generate-topic", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/generate-topic", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { topic, wordCount, targetAudience, topicNiche, tutorialTone } = req.body;
     if (!topic || typeof topic !== "string" || !topic.trim()) {
@@ -1492,7 +1571,7 @@ Adapt the vocabulary, sentence pacing, examples, and tone specifically for "${au
 });
 
 // Extract clean word-by-word spoken transcript from Video URL via Gemini
-app.post("/api/extract-transcript", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/extract-transcript", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { url, mode } = req.body;
     if (!url || typeof url !== "string" || !url.trim()) {
@@ -1577,93 +1656,41 @@ Return ONLY the clean, word-by-word spoken transcript text with NO speaker tags,
   }
 });
 
-// Parse File (.txt or PDF) using configured AI provider (PDF vision requires Gemini)
-app.post("/api/parse-file", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+// Read an uploaded .txt / .md / .pdf / .docx. Runs locally; only scanned PDFs need Gemini.
+app.post("/api/parse-file", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { fileName, fileType, fileData } = req.body;
     if (!fileData || typeof fileData !== "string") {
       return res.status(400).json({ error: "File data is required." });
     }
-
-    // Clean and sanitize file name (prevent path traversal or header injection)
-    const sanitizedFileName = typeof fileName === "string" 
-      ? path.basename(fileName).slice(0, 100) 
-      : "document";
-
-    // Clean base64 string
+    const sanitizedFileName = typeof fileName === "string" ? path.basename(fileName) : "document";
     const rawBase64 = fileData.includes(",") ? fileData.split(",")[1] : fileData;
-    
-    // Prevent oversized base64 payloads from memory-intensive processing (5MB limit)
-    if (rawBase64.length > 7 * 1024 * 1024) {
-      return res.status(400).json({ error: "File payload exceeds the 5MB size limit." });
-    }
-
     const buffer = Buffer.from(rawBase64, "base64");
-    if (buffer.length > 5 * 1024 * 1024) {
-      return res.status(400).json({ error: "Decoded file exceeds the 5MB size limit." });
+    if (buffer.length > MAX_DOCUMENT_BYTES) {
+      return res.status(400).json({ error: "File exceeds the 20MB size limit." });
     }
 
-    const providerConfig = req.providerConfig || resolveRequestProviderConfig(req, req.userApiKey);
-    const modelToUse = req.body.model || "gemini-3.1-flash-lite";
-    const isPdf = Boolean(fileType && fileType.includes("pdf")) || sanitizedFileName.toLowerCase().endsWith(".pdf");
-
-    if (isPdf) {
-      const magic = buffer.subarray(0, 5).toString("ascii");
-      if (!magic.startsWith("%PDF")) {
-        return res.status(400).json({ error: "Invalid PDF format. File header does not match PDF specification (%PDF-)." });
+    try {
+      const extractedText = await extractDocumentText(buffer, sanitizedFileName, typeof fileType === "string" ? fileType : "");
+      return res.json({ extractedText });
+    } catch (err) {
+      if (!(err instanceof DocumentError)) throw err;
+      const isPdf = sanitizedFileName.toLowerCase().endsWith(".pdf") || fileType === "application/pdf";
+      const envKey = sanitizeApiKey(process.env.GEMINI_API_KEY);
+      // Scanned PDF (or no local reader): Gemini can read the page images, if a key is available.
+      if (!isPdf || err.code === "invalid" || (!req.userAiClient && !envKey)) {
+        return res.status(400).json({ error: err.message });
       }
-
-      const standaloneGeminiEnv = sanitizeApiKey(process.env.GEMINI_API_KEY);
-      if (!req.userAiClient && !standaloneGeminiEnv) {
-        return res.status(400).json({
-          error: "PDF binary extraction requires a valid Google Gemini API key. For Local Engine / OpenAI / Claude, please upload a .txt file or paste the text directly.",
-        });
-      }
-
-      const geminiConfig: AIProviderConfig = providerConfig.provider === "gemini"
-        ? providerConfig
-        : { provider: "gemini", apiKey: standaloneGeminiEnv, allowEnvFallback: true };
-
+      const providerConfig = req.providerConfig || resolveRequestProviderConfig(req, req.userApiKey);
+      const prompt = "Extract and return the full text content of this PDF file. Do not summarize or rewrite.";
       const result = await executeMultiProviderGeneration({
-        prompt: "Extract and return the full text content of this PDF file.",
-        contentsParts: [
-          {
-            inlineData: {
-              mimeType: "application/pdf",
-              data: buffer.toString("base64"),
-            },
-          },
-          {
-            text: "Extract and return the full text content of this PDF file. Do not summarize or rewrite, just return the complete readable text. If there is no text, describe the visual tables/data.",
-          },
-        ],
-        model: modelToUse,
+        prompt,
+        contentsParts: [{ inlineData: { mimeType: "application/pdf", data: buffer.toString("base64") } }, { text: prompt }],
+        model: providerConfig.provider === "gemini" ? req.body.model || "gemini-3.1-flash-lite" : "gemini-3.1-flash-lite",
         userAiClient: req.userAiClient,
-        providerConfig: geminiConfig,
+        providerConfig: providerConfig.provider === "gemini" ? providerConfig : { provider: "gemini", apiKey: envKey, allowEnvFallback: true },
         fallbackApiKey: req.userApiKey,
       });
-
-      return res.json({ extractedText: result.text });
-    } else {
-      const sample = buffer.subarray(0, Math.min(buffer.length, 1024));
-      let nullByteCount = 0;
-      for (let i = 0; i < sample.length; i++) {
-        if (sample[i] === 0) nullByteCount++;
-      }
-      if (nullByteCount > 2) {
-        return res.status(400).json({ error: "Invalid text file format. Binary content detected." });
-      }
-
-      const plainText = buffer.toString("utf-8");
-      const cappedText = plainText.slice(0, 100000);
-      const result = await executeMultiProviderGeneration({
-        prompt: `Extract and return the full text content of this document:\n\n${cappedText}`,
-        model: modelToUse,
-        userAiClient: req.userAiClient,
-        providerConfig,
-        fallbackApiKey: req.userApiKey,
-      });
-
       return res.json({ extractedText: result.text });
     }
   } catch (error: any) {
@@ -1677,7 +1704,7 @@ app.post("/api/parse-file", verifyUserAuth as express.RequestHandler, aiBurstLim
 // The transcript is split into EXACTLY `numScenes` beats in code, then the model writes a few scenes per call.
 // Every batch is verified; missing scenes are retried one by one. With `stream: true` the scenes are sent as
 // Server-Sent Events as soon as each batch finishes, so the UI can type them out live.
-app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   const abortController = new AbortController();
   res.on("close", () => {
     if (!res.writableEnded) abortController.abort();
@@ -1720,7 +1747,6 @@ app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBur
     const beats = splitIntoBeats(transcript, count);
     const isLocal = providerConfig.provider === "local";
     const batchSize = pickBatchSize(linesCount, isLocal);
-    const ranges = chunkRanges(count, batchSize);
 
     const jsonSchema = {
       type: Type.OBJECT,
@@ -1737,10 +1763,9 @@ app.post("/api/generate-scenes", verifyUserAuth as express.RequestHandler, aiBur
       required: ["scenes"],
     };
 
-    const results: string[] = new Array(count).fill("");
     const storyAnchor = transcript.replace(/\s+/g, " ").trim().slice(0, 1200);
 
-    const buildBatchPrompt = (indexes: number[]) => {
+    const buildBatchPrompt = (indexes: number[], results: string[], styleGuide: string) => {
       const first = indexes[0];
       const prev = first > 0 ? results[first - 1] : "";
       const beatList = indexes
@@ -1754,7 +1779,7 @@ STORY OVERVIEW (for consistency of characters, setting and style):
 """
 ${storyAnchor}
 """
-${prev ? `\nPREVIOUS SCENE (${first}) - continue from it with the same characters and look:\n"""\n${prev.slice(0, 700)}\n"""\n` : ""}
+${styleGuide ? `\nVISUAL BIBLE (keep characters, setting, colours and camera look IDENTICAL in every scene):\n"""\n${styleGuide}\n"""\n` : ""}${prev ? `\nPREVIOUS SCENE (${first}) - continue from it with the same characters and look:\n"""\n${prev.slice(0, 700)}\n"""\n` : ""}
 Each scene below covers exactly the transcript part shown. Write one highly cinematic, extremely detailed, professional Text-to-Video generation prompt in English for each, in the same order:
 
 ${beatList}
@@ -1799,9 +1824,9 @@ Return ONLY a JSON object with exactly ${indexes.length} scene${indexes.length >
 `;
     };
 
-    const generateIndexes = async (indexes: number[]): Promise<string[]> => {
+    const generateIndexes = async (indexes: number[], results: string[], styleGuide: string): Promise<string[]> => {
       const out = await executeMultiProviderGeneration({
-        prompt: buildBatchPrompt(indexes),
+        prompt: buildBatchPrompt(indexes, results, styleGuide),
         responseMimeType: "application/json",
         jsonSchema,
         model: modelToUse,
@@ -1811,7 +1836,21 @@ Return ONLY a JSON object with exactly ${indexes.length} scene${indexes.length >
         fallbackApiKey: req.userApiKey,
         maxTokens: isLocal ? 6144 : undefined,
       });
-      return pickBatchScenes(extractJsonObject(out.text), indexes.length);
+      return pickBatchScenes(extractJsonObject(out.text), indexes.map((i) => i + 1));
+    };
+
+    const makeStyleGuide = async (): Promise<string> => {
+      // One short extra call so every batch describes the same characters, place and look.
+      const out = await executeMultiProviderGeneration({
+        prompt: `Read this story and write a compact VISUAL BIBLE in English (max 120 words, plain text, no markdown): the main characters (age, face, clothing), the setting and time of day, the colour palette, and the camera / film look. Invent sensible details where the story is silent.\n\nSTORY:\n"""\n${transcript.slice(0, 6000)}\n"""`,
+        model: modelToUse,
+        temperature: 0.4,
+        userAiClient: ai,
+        providerConfig,
+        fallbackApiKey: req.userApiKey,
+        maxTokens: isLocal ? 500 : undefined,
+      });
+      return out.text.replace(/\s+\n/g, "\n").trim().slice(0, 1200);
     };
 
     if (wantsStream) {
@@ -1822,61 +1861,21 @@ Return ONLY a JSON object with exactly ${indexes.length} scene${indexes.length >
       if (typeof res.flushHeaders === "function") res.flushHeaders();
       streaming = true;
     }
-    sendEvent({ type: "start", total: count, batchSize });
 
-    const failedIds: number[] = [];
-    let doneCount = 0;
-    const publish = (i: number) => {
-      doneCount++;
-      sendEvent({ type: "scene", scene: { id: i + 1, text: results[i] }, done: doneCount, total: count });
-    };
-    let firstError: any = null;
+    const outcome = await generateScenes({
+      count,
+      batchSize,
+      signal: abortController.signal,
+      makeStyleGuide: count >= 6 ? makeStyleGuide : undefined,
+      writeBatch: (indexes, ctx) => generateIndexes(indexes, ctx.results, ctx.styleGuide),
+      onStart: (info) => sendEvent({ type: "start", total: info.total, batchSize: info.batchSize }),
+      onScene: (scene, done) => sendEvent({ type: "scene", scene, done, total: count }),
+      onProgress: (done, total) => sendEvent({ type: "progress", done, total }),
+    });
+    if (outcome.firstError) logSafeError("Scene generation warning:", outcome.firstError);
 
-    for (const [start, end] of ranges) {
-      if (abortController.signal.aborted) break;
-      const indexes = Array.from({ length: end - start }, (_, k) => start + k);
-      let got: string[] = [];
-      try {
-        got = await generateIndexes(indexes);
-      } catch (err: any) {
-        // Auth / quota / connection problems will not fix themselves: stop on the very first batch.
-        if (start === 0 && doneCount === 0) throw err;
-        firstError = firstError || err;
-        logSafeError("Scene batch warning:", err);
-      }
-      const missing: number[] = [];
-      indexes.forEach((idx, k) => {
-        if (got[k]) {
-          results[idx] = got[k];
-          publish(idx);
-        } else {
-          missing.push(idx);
-        }
-      });
-      // Retry what the model skipped, one scene at a time (up to 2 tries each).
-      for (const idx of missing) {
-        if (abortController.signal.aborted) break;
-        let text = "";
-        for (let attempt = 0; attempt < 2 && !text; attempt++) {
-          try {
-            text = (await generateIndexes([idx]))[0] || "";
-          } catch (err: any) {
-            firstError = firstError || err;
-            logSafeError("Scene retry warning:", err);
-          }
-        }
-        if (text) {
-          results[idx] = text;
-          publish(idx);
-        } else {
-          failedIds.push(idx + 1);
-          sendEvent({ type: "scene", scene: { id: idx + 1, text: "", failed: true }, done: doneCount, total: count });
-        }
-      }
-      sendEvent({ type: "progress", done: doneCount, total: count });
-    }
-
-    const scenes = results.map((text, i) => ({ id: i + 1, text, ...(text ? {} : { failed: true }) }));
+    const failedIds = outcome.failed;
+    const scenes = outcome.scenes;
     const summary = { scenes, requested: count, generated: count - failedIds.length, failed: failedIds };
     if (streaming) {
       sendEvent({ type: "done", ...summary });
@@ -1903,7 +1902,7 @@ Return ONLY a JSON object with exactly ${indexes.length} scene${indexes.length >
 });
 
 // Regenerate single scene prompt
-app.post("/api/regenerate-scene", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/regenerate-scene", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { transcript, sceneNumber, totalScenes, category, previousPrompt, format, promptLineCount } = req.body;
     if (transcript && typeof transcript === "string" && transcript.length > 100000) {
@@ -1980,7 +1979,7 @@ Output ONLY the ${linesCount} lines of descriptive text itself with NO "Scene X:
 });
 
 // YouTube & Social Media Growth Strategist Metadata API
-app.post("/api/generate-ctr", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/generate-ctr", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const {
       transcript,
@@ -2129,7 +2128,7 @@ Return your response as a valid JSON object matching this schema:
 });
 
 // YouTube & Social Media Thumbnail Director API
-app.post("/api/generate-thumbnail-prompt", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/generate-thumbnail-prompt", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const {
       transcript,
@@ -2509,7 +2508,7 @@ Return your response as a valid JSON object matching this schema:
 });
 
 // Granular segment/key level regeneration for CTR
-app.post("/api/regenerate-ctr-field", verifyUserAuth as express.RequestHandler, aiBurstLimiter, async (req: AuthenticatedRequest, res) => {
+app.post("/api/regenerate-ctr-field", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { transcript, field, videoDuration } = req.body;
     if (!transcript || typeof transcript !== "string" || !transcript.trim()) {
@@ -2691,7 +2690,17 @@ async function prepareChatWorkspacePayload(req: AuthenticatedRequest) {
 
   const rawSystem =
     typeof req.body?.systemInstruction === "string" ? req.body.systemInstruction.trim() : "";
-  const systemInstruction = rawSystem || DEFAULT_CHAT_WORKSPACE_INSTRUCTION;
+  let systemInstruction = rawSystem || DEFAULT_CHAT_WORKSPACE_INSTRUCTION;
+  // Installed skills: the model learns which skills exist and gets the full text of the ones that match this message.
+  try {
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    const skillsBlock = buildSkillsBlockForChat(listSkills(), String(lastUser?.content || ""), {
+      compact: providerConfig?.provider === "local",
+    });
+    if (skillsBlock) systemInstruction = `${systemInstruction}\n\n${skillsBlock}`;
+  } catch (err) {
+    logSafeError("Skills could not be added to the chat prompt:", err);
+  }
   const model = typeof req.body?.model === "string" ? req.body.model.trim() : "";
   const temperature =
     typeof req.body?.temperature === "number" && Number.isFinite(req.body.temperature)
@@ -2702,7 +2711,7 @@ async function prepareChatWorkspacePayload(req: AuthenticatedRequest) {
 }
 
 // Multi-turn AI Chat & Prompt Studio Endpoint (Supports Local GGUF, Gemini, OpenAI & Claude)
-app.post("/api/chat", aiBurstLimiter, verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
+app.post("/api/chat", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   try {
     const { providerConfig, messages, systemInstruction, model, temperature } =
       await prepareChatWorkspacePayload(req);
@@ -2741,7 +2750,7 @@ app.post("/api/chat", aiBurstLimiter, verifyUserAuth as express.RequestHandler, 
 });
 
 // Streaming Multi-turn AI Chat Endpoint (SSE live token-by-token like ChatGPT / Claude / Gemini)
-app.post("/api/chat/stream", aiBurstLimiter, verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
+app.post("/api/chat/stream", verifyUserAuth as express.RequestHandler, async (req: AuthenticatedRequest, res) => {
   const abortController = new AbortController();
   // NOTE: must be res.on("close"), not req.on("close"). Since Node 16 the request emits "close" as soon as its
   // body has been fully read, which aborted every generation before the model produced a single token.
@@ -2830,12 +2839,12 @@ app.post("/api/chat/stream", aiBurstLimiter, verifyUserAuth as express.RequestHa
 // Agent Workbench: link / attach a folder, then chat (read-only) or run the agent (approved edits, undo).
 registerAgentRoutes(app, {
   verifyUserAuth: verifyUserAuth as express.RequestHandler,
-  aiBurstLimiter,
   prepareChatWorkspacePayload: prepareChatWorkspacePayload as any,
   executeMultiProviderChatStream: executeMultiProviderChatStream as any,
   formatProviderErrorMessage: formatProviderErrorMessage as any,
   logSafeError,
   networkExposed: !IS_LOOPBACK_ONLY,
+  getSkills: listSkills,
 });
 
 // Chat Workspace Persistent Storage (100% Local PC Disk: Windows / Linux / macOS)
@@ -2874,7 +2883,7 @@ app.get("/api/chat/storage", async (_req, res) => {
   }
 });
 
-app.post("/api/chat/storage", writeRateLimiter, async (req, res) => {
+app.post("/api/chat/storage", async (req, res) => {
   try {
     const rawSessions = Array.isArray(req.body?.sessions) ? req.body.sessions : [];
     const rawProjects = Array.isArray(req.body?.projects) ? req.body.projects : [];
@@ -2975,6 +2984,21 @@ export async function setupServer(): Promise<HttpServer> {
   if (serverStartPromise) return serverStartPromise;
 
   serverStartPromise = (async () => {
+    // Keys saved with Windows / OS protection are decrypted into memory before the first request is served.
+    try {
+      const unlocked = await unprotectEnv(process.env as Record<string, string | undefined>, getSecretBackend());
+      for (const f of unlocked.failed) {
+        console.warn(`Could not unlock ${f.key}: ${f.reason} Enter the key again in Configure AI Provider.`);
+      }
+    } catch (err) {
+      logSafeError("Key unlock failed:", err);
+    }
+
+    // Unknown /api paths must answer with JSON, not with the app's index.html (the client would show "Unexpected token <").
+    app.use("/api", (_req, res) => {
+      res.status(404).json({ error: "Unknown API endpoint. Restart the app if you just updated it." });
+    });
+
     if (process.env.NODE_ENV !== "production") {
       const { createServer: createViteServer } = await import("vite");
       const vite = await createViteServer({
@@ -3017,6 +3041,12 @@ export async function setupServer(): Promise<HttpServer> {
             isElectron ? " (Electron)" : ""
           }`
         );
+        if (!IS_LOOPBACK_ONLY) {
+          console.warn(
+            `SECURITY WARNING: listening on ${HOST}. This app has no login and can spend your API keys: anyone who can reach ` +
+              `port ${PORT} can use it. ${process.env.APP_ACCESS_PASSWORD ? "A password (APP_ACCESS_PASSWORD) is required to open it. " : "Set APP_ACCESS_PASSWORD in .env to require a password. "}Only do this on a trusted network or behind a firewall / reverse proxy with authentication.`
+          );
+        }
         autoOpenLocalBrowser(appUrl);
         resolve(server);
       };

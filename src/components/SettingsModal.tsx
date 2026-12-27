@@ -13,6 +13,7 @@ import {
   Sliders,
 } from "lucide-react";
 import { useEscapeToClose } from "../lib/a11y";
+import { UpdateSettings } from "./UpdatePanel";
 
 interface SettingsModalProps {
   isOpen: boolean;
@@ -32,11 +33,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     availableLocalModels,
     fetchAvailableModels,
     currentTheme,
-    currentBrand,
   } = useAuth();
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const theme = getThemeConfig(currentTheme);
 
-  const [activeTab, setActiveTab] = useState<"models" | "api">("models");
+  const [activeTab, setActiveTab] = useState<"models" | "api" | "updates">("models");
   const [localModels, setLocalModels] = useState<FeatureModelConfig>(modelSettings);
   const [savingModels, setSavingModels] = useState<boolean>(false);
   const [refreshingModels, setRefreshingModels] = useState<boolean>(false);
@@ -102,7 +102,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
       ...availableLocalModels.map((m) => m.id),
       ...cloudModels.map((m) => m.id),
     ]);
-    const optStyle = { backgroundColor: isLight ? "#ffffff" : "#1e293b", color: isLight ? "#000000" : "#ffffff" };
+    const optStyle = { backgroundColor: isLight ? "#ffffff" : "#181B23", color: isLight ? "#111827" : "#ffffff" };
 
     return (
       <>
@@ -232,8 +232,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   };
 
   const isLight = theme.isLight;
-  const modalBg = isLight ? "#FFFFFF" : "#111111";
-  const modalTextColor = isLight ? "#000000" : "#FFFFFF";
+  const modalBg = isLight ? "#FFFFFF" : "#11131A";
+  const modalTextColor = isLight ? "#111827" : "#FFFFFF";
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Settings" className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto backdrop-blur-md ${isLight ? "bg-black/30" : "bg-black/75"}`}>
@@ -243,7 +243,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         style={{ 
           color: modalTextColor,
           backgroundColor: modalBg,
-          borderColor: isLight ? "#E5E5E5" : "#2A2A2A",
+          borderColor: isLight ? "#E2E5EB" : "#2A2F3A",
           boxShadow: isLight
             ? "0 20px 25px -5px rgba(0, 0, 0, 0.08), 0 10px 10px -5px rgba(0, 0, 0, 0.03)"
             : `0 25px 50px -12px rgba(0, 0, 0, 0.8), 0 0 0 1px ${theme.accentColor}40, 0 0 20px ${theme.accentColor}15`
@@ -256,8 +256,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           className="absolute top-5 right-5 p-2.5 rounded-2xl transition-transform duration-150 hover:scale-105 active:scale-90 z-10 cursor-pointer border"
           style={{ 
             color: modalTextColor,
-            backgroundColor: isLight ? "#F7F7F7" : "#1A1A1A",
-            borderColor: isLight ? "#E5E5E5" : "#2A2A2A"
+            backgroundColor: isLight ? "#F0F1F5" : "#181B23",
+            borderColor: isLight ? "#E2E5EB" : "#2A2F3A"
           }}
           title="Close modal"
         >
@@ -266,21 +266,21 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
 
         {/* Modal Title */}
         <div className="flex items-center gap-3 mb-6 relative z-10">
-          <div className="p-3 rounded-2xl border shadow-lg flex items-center justify-center" style={{ backgroundColor: isLight ? "#F7F7F7" : "#1A1A1A", borderColor: isLight ? "#E5E5E5" : "#2A2A2A", color: theme.accentColor }}>
+          <div className="p-3 rounded-2xl border shadow-lg flex items-center justify-center" style={{ backgroundColor: isLight ? "#F0F1F5" : "#181B23", borderColor: isLight ? "#E2E5EB" : "#2A2F3A", color: theme.accentColor }}>
             <Sliders className="h-6 w-6" />
           </div>
           <div>
             <h3 className="text-xl font-extrabold font-sans tracking-tight" style={{ color: modalTextColor }}>
               Settings & AI Preferences
             </h3>
-            <p className="text-xs font-mono opacity-80 mt-0.5" style={{ color: isLight ? "#444444" : "#BDBDBD" }}>
+            <p className="text-xs font-mono opacity-80 mt-0.5" style={{ color: isLight ? "#4B5563" : "#9AA3B2" }}>
               Configure per-feature AI models, local engine, and API keys
             </p>
           </div>
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex rounded-full p-1.5 border mb-6 font-mono text-xs relative z-10" style={{ backgroundColor: isLight ? "#F7F7F7" : "#1A1A1A", borderColor: isLight ? "#E5E5E5" : "#2A2A2A" }}>
+        <div className="flex rounded-full p-1.5 border mb-6 font-mono text-xs relative z-10" style={{ backgroundColor: isLight ? "#F0F1F5" : "#181B23", borderColor: isLight ? "#E2E5EB" : "#2A2F3A" }}>
           <button
             onClick={() => { setActiveTab("models"); setMessage(null); }}
             className="flex-1 py-2.5 rounded-full font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
@@ -305,6 +305,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <Key className="h-4 w-4" />
             <span>API &amp; Storage Settings</span>
           </button>
+          {(window as any).desktopApp?.updates && (
+            <button
+              onClick={() => { setActiveTab("updates"); setMessage(null); }}
+              className="flex-1 py-2.5 rounded-full font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
+              style={{
+                backgroundColor: activeTab === "updates" ? theme.accentColor : "transparent",
+                color: activeTab === "updates" ? "#FFFFFF" : modalTextColor,
+                boxShadow: activeTab === "updates" ? `0 4px 15px ${theme.accentColor}50` : "none"
+              }}
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Updates</span>
+            </button>
+          )}
         </div>
 
         {/* Message Banner */}
@@ -342,7 +356,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                     disabled={refreshingModels}
                     className="px-2.5 py-1 rounded-lg border text-[11px] font-bold flex items-center gap-1 cursor-pointer transition-all hover:opacity-85 disabled:opacity-50"
                     style={{
-                      backgroundColor: isLight ? "#ffffff" : "#1A1A1A",
+                      backgroundColor: isLight ? "#ffffff" : "#181B23",
                       borderColor: isLight ? "rgba(0,0,0,0.18)" : `${theme.accentColor}60`,
                       color: modalTextColor,
                     }}
@@ -378,13 +392,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                       onChange={(e) => setQuickLocalModel(e.target.value)}
                       className="flex-1 border rounded-lg py-1.5 px-2.5 text-[11px] font-bold focus:outline-none cursor-pointer"
                       style={{
-                        backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                        backgroundColor: isLight ? "#ffffff" : "#181B23",
                         borderColor: isLight ? "rgba(0,0,0,0.18)" : `${theme.accentColor}60`,
-                        color: isLight ? "#000000" : "#ffffff",
+                        color: isLight ? "#111827" : "#ffffff",
                       }}
                     >
                       {availableLocalModels.map((m) => (
-                        <option key={`quick-${m.id}`} value={m.id} style={{ backgroundColor: isLight ? "#ffffff" : "#1e293b", color: isLight ? "#000000" : "#ffffff" }}>
+                        <option key={`quick-${m.id}`} value={m.id} style={{ backgroundColor: isLight ? "#ffffff" : "#181B23", color: isLight ? "#111827" : "#ffffff" }}>
                           {m.displayName}
                         </option>
                       ))}
@@ -423,9 +437,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, youtubeTranscript: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.youtubeTranscript)}
@@ -449,9 +463,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, transcriptCleaning: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.transcriptCleaning)}
@@ -475,9 +489,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, scriptGeneration: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.scriptGeneration)}
@@ -501,9 +515,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, promptGeneration: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.promptGeneration)}
@@ -527,9 +541,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, bulkPromptGeneration: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.bulkPromptGeneration)}
@@ -553,9 +567,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                   onChange={(e) => setLocalModels({ ...localModels, rewriteExpand: e.target.value })}
                   className="w-full border rounded-xl py-2 px-3 text-xs font-bold focus:outline-none cursor-pointer"
                   style={{
-                    backgroundColor: isLight ? "#ffffff" : "#131b2e",
+                    backgroundColor: isLight ? "#ffffff" : "#181B23",
                     borderColor: isLight ? "rgba(0,0,0,0.15)" : `${theme.accentColor}50`,
-                    color: isLight ? "#000000" : "#ffffff"
+                    color: isLight ? "#111827" : "#ffffff"
                   }}
                 >
                   {renderModelOptions(localModels.rewriteExpand)}
@@ -580,6 +594,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               <span>Save AI Model Preferences</span>
             </button>
           </div>
+        )}
+
+        {activeTab === "updates" && (
+          <UpdateSettings colors={{ accent: theme.accentColor, text: theme.textColorCode, muted: theme.secondaryTextColorCode, card: theme.cardBgCode, border: theme.cardBorderCode }} />
         )}
 
         {/* TAB 2: LOCAL API & DESKTOP STORAGE SETTINGS */}
@@ -671,7 +689,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
                 onClick={() => setConfirmClearChats(true)}
                 className="w-full py-2.5 px-4 rounded-xl border transition-all font-mono text-xs flex items-center justify-center gap-2 cursor-pointer"
                 style={{
-                  borderColor: isLight ? "#E5E5E5" : "#333333",
+                  borderColor: isLight ? "#E2E5EB" : "#333333",
                   color: modalTextColor,
                 }}
               >

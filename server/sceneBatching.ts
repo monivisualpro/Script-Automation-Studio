@@ -101,11 +101,27 @@ export function normalizeSceneText(text: unknown): string {
     .trim();
 }
 
-/** Takes the model's parsed JSON and returns up to `expected` scene texts, in order, ignoring the ids it invented. */
-export function pickBatchScenes(parsed: any, expected: number): string[] {
+/**
+ * Takes the model's parsed JSON and returns one text per expected scene, aligned with `expected`.
+ * - `expected` is the number of scenes asked for, or the list of scene numbers (1-based ids) asked for.
+ * - When the model labelled its scenes with the right ids, texts are placed by id, so a skipped scene leaves an empty
+ *   slot ("") instead of shifting every later scene onto the wrong number.
+ * - Otherwise (no/odd ids) the texts are taken in order.
+ */
+export function pickBatchScenes(parsed: any, expected: number | number[]): string[] {
+  const ids = Array.isArray(expected) ? expected : null;
+  const wanted = ids ? ids.length : (expected as number);
   const arr = Array.isArray(parsed?.scenes) ? parsed.scenes : Array.isArray(parsed) ? parsed : [];
-  const texts = arr
-    .map((s: any) => normalizeSceneText(typeof s === "string" ? s : s?.text))
-    .filter((t: string) => t.length > 0);
-  return texts.slice(0, expected);
+  const items = arr.map((s: any) => ({
+    id: typeof s === "object" && s && Number.isFinite(Number(s.id)) ? Number(s.id) : null,
+    text: normalizeSceneText(typeof s === "string" ? s : s?.text),
+  }));
+  if (ids) {
+    const withIds = items.filter((it: { id: number | null }) => it.id !== null && ids.includes(it.id as number));
+    if (withIds.length > 0 && withIds.length >= Math.ceil(items.length / 2)) {
+      return ids.map((id) => withIds.find((it: { id: number | null; text: string }) => it.id === id && it.text)?.text || "");
+    }
+  }
+  const texts = items.map((it: { text: string }) => it.text).filter((t: string) => t.length > 0).slice(0, wanted);
+  return ids ? ids.map((_, k) => texts[k] || "") : texts;
 }

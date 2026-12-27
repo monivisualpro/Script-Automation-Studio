@@ -8,6 +8,7 @@ import {
   Sun,
   Moon,
   BookOpen,
+  History,
   Clapperboard,
   MessageSquare,
 } from "lucide-react";
@@ -17,17 +18,16 @@ export const UserHeader: React.FC = () => {
     setIsApiKeyModalOpen,
     setIsSettingsModalOpen,
     setIsTutorialModalOpen,
+    setIsHistoryModalOpen,
     envKeyStatus,
     activeProviderConfig,
     currentTheme,
     setCurrentTheme,
-    currentBrand,
-    setCurrentBrand,
     activeWorkspace,
     setActiveWorkspace,
   } = useAuth();
 
-  const theme = getThemeConfig(currentTheme, currentBrand);
+  const theme = getThemeConfig(currentTheme);
 
   const activeProv = activeProviderConfig.provider || "gemini";
   const envEntry =
@@ -53,8 +53,8 @@ export const UserHeader: React.FC = () => {
     <header
       className={`w-full border-b px-4 py-2.5 sm:px-6 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 sm:gap-4 select-none transition-colors duration-200 ${
         theme.isLight
-          ? "bg-[#F7F7F7] border-[#E5E5E5] text-[#000000]"
-          : "bg-[#111111] border-[#2A2A2A] text-white"
+          ? "bg-[#F0F1F5] border-[#E2E5EB] text-[#111827]"
+          : "bg-[#11131A] border-[#2A2F3A] text-white"
       }`}
     >
       {/* Left Branding / Title */}
@@ -70,7 +70,7 @@ export const UserHeader: React.FC = () => {
       <nav
         aria-label="Primary Workspace Switcher"
         className={`flex items-center p-1 rounded-2xl border shrink-0 ${
-          theme.isLight ? "bg-[#FFFFFF] border-[#E5E5E5]" : "bg-[#1A1A1A] border-[#2A2A2A]"
+          theme.isLight ? "bg-[#FFFFFF] border-[#E2E5EB]" : "bg-[#181B23] border-[#2A2F3A]"
         }`}
       >
         <button
@@ -80,8 +80,8 @@ export const UserHeader: React.FC = () => {
             activeWorkspace === "studio"
               ? "text-white shadow-sm"
               : theme.isLight
-              ? "text-[#444444] hover:text-[#000000]"
-              : "text-[#BDBDBD] hover:text-white"
+              ? "text-[#4B5563] hover:text-[#111827]"
+              : "text-[#9AA3B2] hover:text-white"
           }`}
           style={activeWorkspace === "studio" ? { backgroundColor: theme.accentColor } : undefined}
         >
@@ -96,8 +96,8 @@ export const UserHeader: React.FC = () => {
             activeWorkspace === "chat"
               ? "text-white shadow-sm"
               : theme.isLight
-              ? "text-[#444444] hover:text-[#000000]"
-              : "text-[#BDBDBD] hover:text-white"
+              ? "text-[#4B5563] hover:text-[#111827]"
+              : "text-[#9AA3B2] hover:text-white"
           }`}
           style={activeWorkspace === "chat" ? { backgroundColor: theme.secondaryAccentColor } : undefined}
         >
@@ -109,58 +109,20 @@ export const UserHeader: React.FC = () => {
 
       {/* Right Desktop Controls */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 relative">
-        {/* Brand Color Switcher (Red / Blue) */}
-        <div
-          className={`flex items-center p-0.5 rounded-2xl border ${
-            theme.isLight ? "bg-[#FFFFFF] border-[#E5E5E5]" : "bg-[#1A1A1A] border-[#2A2A2A]"
-          }`}
-        >
-          <button
-            type="button"
-            onClick={() => setCurrentBrand("orange")}
-            className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
-              currentBrand === "orange" || currentBrand === "red"
-                ? "bg-[#FF073A] text-white shadow-sm"
-                : theme.isLight
-                ? "text-[#444444] hover:text-[#000000]"
-                : "text-[#BDBDBD] hover:text-white"
-            }`}
-            title="Red Brand (#FF073A Primary, #2774FC Secondary)"
-           aria-label="Red Brand (#FF073A Primary, #2774FC Secondary)">
-            <span>🔴</span>
-            <span className="hidden md:inline">Red</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setCurrentBrand("blue")}
-            className={`px-2.5 py-1.5 rounded-xl font-mono text-xs font-bold transition-all cursor-pointer flex items-center gap-1 ${
-              currentBrand === "blue"
-                ? "bg-[#2774FC] text-white shadow-sm"
-                : theme.isLight
-                ? "text-[#444444] hover:text-[#000000]"
-                : "text-[#BDBDBD] hover:text-white"
-            }`}
-            title="Blue Brand (#2774FC Primary, #FF073A Secondary)"
-           aria-label="Blue Brand (#2774FC Primary, #FF073A Secondary)">
-            <span>🔵</span>
-            <span className="hidden md:inline">Blue</span>
-          </button>
-        </div>
-
         {/* Day / Night Theme Toggle */}
         <button
           onClick={() => setCurrentTheme(theme.isLight ? "Night" : "Day")}
           className={`px-3 py-2 rounded-2xl border transition-all cursor-pointer flex items-center gap-1.5 shadow-sm ${
             theme.isLight
-              ? "bg-[#FFFFFF] text-[#000000] border-[#E5E5E5]"
-              : "bg-[#1A1A1A] text-white border-[#2A2A2A]"
+              ? "bg-[#FFFFFF] text-[#111827] border-[#E2E5EB]"
+              : "bg-[#181B23] text-white border-[#2A2F3A]"
           }`}
           title={theme.isLight ? "Switch to Night Mode (🌙)" : "Switch to Day Mode (☀️)"}
         >
           {theme.isLight ? (
             <>
               <Sun className="h-4 w-4" style={{ color: theme.accentColor }} />
-              <span className="text-xs font-mono font-bold hidden sm:inline text-[#000000]">Day ☀️</span>
+              <span className="text-xs font-mono font-bold hidden sm:inline text-[#111827]">Day ☀️</span>
             </>
           ) : (
             <>
@@ -170,13 +132,28 @@ export const UserHeader: React.FC = () => {
           )}
         </button>
 
+        {/* History of generated scripts and storyboards */}
+        <button
+          type="button"
+          onClick={() => setIsHistoryModalOpen(true)}
+          className={`p-2 sm:px-3 py-2 rounded-2xl border transition-all cursor-pointer flex items-center gap-1.5 shadow-sm ${
+            theme.isLight
+              ? "bg-[#FFFFFF] text-[#111827] border-[#E2E5EB]"
+              : "bg-[#181B23] text-white border-[#2A2F3A]"
+          }`}
+          title="Open your saved scripts and storyboards"
+          aria-label="Open history of saved scripts and storyboards">
+          <History className="h-4 w-4" style={{ color: theme.accentColor }} />
+          <span className="text-xs font-mono font-bold hidden sm:inline">History</span>
+        </button>
+
         {/* Tutorials & Downloads Button */}
         <button
           onClick={() => setIsTutorialModalOpen(true)}
           className={`p-2 sm:px-3 py-2 rounded-2xl border transition-all cursor-pointer flex items-center gap-1.5 shadow-sm ${
             theme.isLight
-              ? "bg-[#FFFFFF] text-[#000000] border-[#E5E5E5]"
-              : "bg-[#1A1A1A] text-white border-[#2A2A2A]"
+              ? "bg-[#FFFFFF] text-[#111827] border-[#E2E5EB]"
+              : "bg-[#181B23] text-white border-[#2A2F3A]"
           }`}
           title="Open Tutorials, Controls Dictionary & Downloadable Guides"
          aria-label="Open Tutorials, Controls Dictionary & Downloadable Guides">
@@ -189,8 +166,8 @@ export const UserHeader: React.FC = () => {
           onClick={() => setIsSettingsModalOpen(true)}
           className={`p-2 sm:px-3 py-2 rounded-2xl border transition-all cursor-pointer flex items-center gap-1.5 ${
             theme.isLight
-              ? "bg-[#FFFFFF] text-[#000000] border-[#E5E5E5]"
-              : "bg-[#1A1A1A] text-white border-[#2A2A2A]"
+              ? "bg-[#FFFFFF] text-[#111827] border-[#E2E5EB]"
+              : "bg-[#181B23] text-white border-[#2A2F3A]"
           }`}
           title="Open Settings & Model Configuration"
          aria-label="Open Settings & Model Configuration">
@@ -202,7 +179,7 @@ export const UserHeader: React.FC = () => {
         <button
           onClick={() => setIsApiKeyModalOpen(true)}
           className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl border transition-all cursor-pointer text-[11px] font-mono ${
-            theme.isLight ? "bg-[#FFFFFF]" : "bg-[#1A1A1A]"
+            theme.isLight ? "bg-[#FFFFFF]" : "bg-[#181B23]"
           } ${!isConfigured ? "font-bold" : ""}`}
           style={{
             backgroundColor: !isConfigured ? `${theme.accentColor}1A` : undefined,
@@ -217,7 +194,7 @@ export const UserHeader: React.FC = () => {
             <Key className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
           )}
           <span className="font-bold hidden md:inline">{activeProv.toUpperCase()}</span>
-          <span className={`text-[10px] ${theme.isLight ? "text-[#444444]" : "text-[#BDBDBD]"}`}>
+          <span className={`text-[10px] ${theme.isLight ? "text-[#4B5563]" : "text-[#9AA3B2]"}`}>
             ({detailLabel})
           </span>
         </button>
