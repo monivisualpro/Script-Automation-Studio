@@ -142,6 +142,8 @@ export function useAgentFolders() {
   }, []);
 
   // switching folder: reload tree and changes, close previews of the old folder
+  // only a folder the server still knows is read, so a deleted one raises no error
+  const selectedExists = workspaces.some((w) => w.id === selectedId);
   useEffect(() => {
     setTree({});
     setExpanded({});
@@ -149,10 +151,10 @@ export function useAgentFolders() {
     setActiveTabId(null);
     setChanges([]);
     setBranch(null);
-    if (!selectedId) return;
+    if (!selectedId || !selectedExists) return;
     void loadTree(selectedId, ".");
     void refreshChanges(selectedId);
-  }, [selectedId, loadTree, refreshChanges]);
+  }, [selectedId, selectedExists, loadTree, refreshChanges]);
 
   /** Links a folder. `select: false` links it without making it this conversation's folder (used by the project dialog). */
   const linkPath = async (pathInput: string, select = true): Promise<WorkspaceInfo | null> => {

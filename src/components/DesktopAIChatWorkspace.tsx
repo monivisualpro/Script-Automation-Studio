@@ -1,4 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from "react";
+import { branchBefore } from "../lib/branch";
+import { searchWikipedia } from "../lib/wikiSearch";
+import { loadMemory, memoryInstruction } from "../lib/memory";
+import { relevantParts, LONG_DOCUMENT } from "../lib/retrieve";
+import { CompareModels, CompareChoice } from "./CompareModels";
+import { loadPrompts, PROMPTS_EVENT, roughTokens } from "../lib/prompts";
 import { useAuth } from "../context/AuthContext";
 import { getThemeConfig } from "../lib/themeConfig";
 import { RenderingProgressBar } from "./RenderingProgressBar";
@@ -78,6 +84,7 @@ interface ChatMessageItem {
   imageDataUrls?: string[];
   attachmentName?: string;
   modelUsed?: string;
+  speed?: number;
   providerUsed?: string;
   truncated?: boolean;
   isStreaming?: boolean;
@@ -556,7 +563,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     availableLocalModels,
     fetchAvailableModels,
     setIsApiKeyModalOpen,
-    setIsSettingsModalOpen,
     setActiveWorkspace,
     currentTheme,
   } = useAuth();
@@ -1346,6 +1352,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     } else {
       parts.push(DEFAULT_WORKSPACE_SYSTEM_INSTRUCTION);
     }
+    const memory = memoryInstruction(loadMemory());
+    if (memory) parts.push(memory);
     for (const sk of enabledSkills) {
       if (sk.instructions.trim()) {
         parts.push(`[ACTIVE SKILL: ${sk.name}]\n${sk.instructions.trim()}`);
@@ -1381,6 +1389,55 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
   };
 
   const ensureChatAccess = (): boolean => true;
+
+  const [prompts, setPrompts] = useState(loadPrompts);
+  useEffect(() => {
+    const reload = () => setPrompts(loadPrompts());
+    window.addEventListener(PROMPTS_EVENT, reload);
+    return () => window.removeEventListener(PROMPTS_EVENT, reload);
+  }, []);
+
+  const [onlyRelevant, setOnlyRelevant] = useState(false);
+  const [comparing, setComparing] = useState(false);
+  const askModel = async (choice: CompareChoice, prompt: string, signal: AbortSignal) => {
+    const apiKey = activeProviderConfig.provider === choice.provider ? activeProviderConfig.apiKey?.trim() || "" : "";
+    const res = await fetch("/api/chat", {
+      method: "POST",
+      signal,
+      headers: {
+        "Content-Type": "application/json", "x-standalone-mode": "true", "x-provider-type": choice.provider, "x-provider-model": choice.modelId,
+        ...(choice.baseUrl ? { "x-provider-baseurl": choice.baseUrl } : {}),
+        ...(apiKey ? { "x-provider-key": apiKey } : {}),
+      },
+      body: JSON.stringify({
+        model: choice.modelId,
+        systemInstruction: buildEffectiveSystemInstruction(),
+        temperature,
+        providerConfig: { provider: choice.provider, model: choice.modelId, baseUrl: choice.baseUrl || activeProviderConfig.baseUrl, apiKey },
+        messages: [{ role: "user", content: prompt }],
+      }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+    return String(data.reply || "");
+  };
+
+  const [wikiBusy, setWikiBusy] = useState(false);
+  const handleWikiSearch = async () => {
+    setChatError(null);
+    setWikiBusy(true);
+    try {
+      setAttachedFileText(await searchWikipedia(promptInput));
+    } catch (err: any) {
+      setChatError(err?.name === "TimeoutError" ? "Wikipedia did not answer in time." : err?.message || "Search failed.");
+    } finally {
+      setWikiBusy(false);
+    }
+  };
+  // web text is never carried into agent mode, where the model can change files
+  useEffect(() => {
+    if (af.selectedId) setAttachedFileText((a) => (a?.name.startsWith("Wikipedia:") ? null : a));
+  }, [af.selectedId, attachedFileText]);
 
   const handleOptimizePrompt = async () => {
     if (isOptimizing || isSending) return;
@@ -1582,6 +1639,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = "";
+      let firstTextAt = 0;
       let accumulated = "";
       let finalMeta: { modelUsed?: string; providerUsed?: string; truncated?: boolean } = {};
       let sawDone = false;
@@ -1608,6 +1666,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               continue;
             }
             if (parsed.type === "delta" && typeof parsed.text === "string") {
+              firstTextAt ||= Date.now();
               accumulated += parsed.text;
               const currentText = accumulated;
               updateStreamingMessage((m) => ({
@@ -1643,6 +1702,8 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
       updateStreamingMessage((m) => ({
         ...m,
         content: accumulated.trim(),
+        // rough: estimated tokens over the time the text was arriving
+        speed: firstTextAt && Date.now() - firstTextAt >= 1000 ? Math.round((roughTokens([accumulated]) * 1000) / (Date.now() - firstTextAt)) : undefined,
         modelUsed: finalMeta.modelUsed || m.modelUsed,
         providerUsed: finalMeta.providerUsed || m.providerUsed,
         // no "done" event = the connection dropped mid-answer; flag it so "Continue" is offered
@@ -1916,7 +1977,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     }
 
     const fullUserText = attachedFileText
-      ? `${rawText ? rawText + "\n\n" : ""}--- Attached File: ${attachedFileText.name} ---\n${attachedFileText.content}`
+      ? `${rawText ? rawText + "\n\n" : ""}--- Attached File: ${attachedFileText.name} ---\n${onlyRelevant ? relevantParts(attachedFileText.content, rawText) : attachedFileText.content}`
       : rawText;
 
     // pasted web pages are fetched and attached; pasted folders are already linked
@@ -1990,6 +2051,19 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     setMention(null);
     if (af.selectedId) await runAgentTurn(nextMessages, targetSessionId);
     else await sendChatTurn(nextMessages, targetSessionId);
+  };
+
+  const handleEditMessage = (messageId: string) => {
+    if (!activeSession || isSending) return;
+    const message = activeSession.messages.find((m) => m.id === messageId);
+    const copy = branchBefore(activeSession, messageId, `chat_${Date.now()}`, Date.now());
+    if (!message || !copy) return;
+    setSessions((prev) => [copy, ...prev]);
+    setActiveSessionId(copy.id);
+    setPromptInput(message.content);
+    const images = message.imageDataUrls?.length ? message.imageDataUrls : message.imageDataUrl ? [message.imageDataUrl] : [];
+    setAttachedImages(images.map((dataUrl, i) => ({ dataUrl, name: `image-${i + 1}` })));
+    setAttachedFileText(null);
   };
 
   const handleRegenerateLast = async () => {
@@ -2359,15 +2433,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               <Key className="h-3.5 w-3.5" style={{ color: theme.secondaryAccentColor }} />
               <span>Providers &amp; Local Engine</span>
             </button>
-            <button
-              type="button"
-              onClick={() => setIsSettingsModalOpen(true)}
-              className="w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-xs font-medium hover:bg-black/5 dark:hover:bg-white/5 cursor-pointer transition-colors"
-              style={{ color: mutedText }}
-            >
-              <Settings className="h-3.5 w-3.5" />
-              <span>Settings</span>
-            </button>
           </div>
         </aside>
       )}
@@ -2451,15 +2516,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               </button>
             )}
 
-            <button
-              type="button"
-              onClick={() => setActiveWorkspace("studio")}
-              className="px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold flex items-center gap-1.5 cursor-pointer whitespace-nowrap shrink-0"
-              style={{ borderColor: borderCol, color: primaryText }}
-            >
-              <Clapperboard className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
-              <span className="hidden sm:inline">Automation Studio</span>
-            </button>
           </div>
         </div>
 
@@ -2688,6 +2744,15 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         )}
                         <span>{msg.content}</span>
                         <MessageRefChips refs={msg.refs || []} color="inherit" border="rgba(255,255,255,0.45)" />
+                        <button
+                          type="button"
+                          onClick={() => handleEditMessage(msg.id)}
+                          disabled={isSending}
+                          title="Edit and resend in a new copy of this chat"
+                          className="block ml-auto mt-1 min-h-[24px] px-2 text-[11px] font-bold underline cursor-pointer disabled:opacity-40"
+                        >
+                          Edit
+                        </button>
                       </div>
                     ) : (
                       <div className="w-full space-y-2.5">
@@ -2704,6 +2769,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                           <span>{msg.modelUsed || activeChoiceDisplay.label}</span>
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">{countWords(msg.content)} words</span>
+                          {msg.speed ? <span className="tabular-nums" title="Estimate">≈ {msg.speed} tokens/s</span> : null}
                           <span aria-hidden="true">·</span>
                           <span className="tabular-nums">
                             {msg.isStreaming ? "Streaming live..." : formatRelativeDay(msg.createdAt)}
@@ -3006,6 +3072,50 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           className="hidden"
           onChange={handleAttachFile}
         />
+
+        {!af.selectedId && (
+          <button
+            type="button"
+            onClick={() => void handleWikiSearch()}
+            disabled={wikiBusy || isSending || !promptInput.trim() || Boolean(attachedFileText)}
+            title="Search Wikipedia for the typed text and attach the results. The text is sent to wikipedia.org."
+            className="self-start mb-1 min-h-[24px] px-2 text-[11px] font-bold underline cursor-pointer disabled:opacity-40"
+          >
+            {wikiBusy ? "Searching…" : "Search Wikipedia"}
+          </button>
+        )}
+
+        <div className="flex flex-wrap items-center gap-3 mb-1 text-[11px]" style={{ color: mutedText }}>
+          {prompts.length > 0 && (
+            <select
+              aria-label="Insert a saved prompt"
+              value=""
+              onChange={(e) => {
+                const found = prompts.find((p) => p.id === e.target.value);
+                if (found) setPromptInput((old) => (old.trim() ? `${old}\n\n${found.text}` : found.text));
+              }}
+              className="bg-transparent border rounded-lg px-2 py-1 max-w-[220px]"
+            >
+              <option value="">Saved prompts…</option>
+              {prompts.map((p) => <option key={p.id} value={p.id} className="text-[#111827]">{p.title}</option>)}
+            </select>
+          )}
+          <button type="button" onClick={() => setComparing(true)} disabled={!promptInput.trim() || unifiedModels.length < 2} title="Send the typed text to two models" className="min-h-[24px] px-2 font-bold underline cursor-pointer disabled:opacity-40">
+            Compare models…
+          </button>
+          {comparing && <CompareModels choices={unifiedModels} prompt={promptInput} ask={askModel} onClose={() => setComparing(false)} />}
+          {attachedFileText && attachedFileText.content.length > LONG_DOCUMENT && (
+            <label className="flex items-center gap-1 cursor-pointer" title="Keyword search inside the file. Leave off for summaries, or if your question uses different words or another language than the file.">
+              <input type="checkbox" checked={onlyRelevant} onChange={(e) => setOnlyRelevant(e.target.checked)} />
+              Send only the parts about my question
+            </label>
+          )}
+          {activeSession && activeSession.messages.length > 0 && (
+            <span className="tabular-nums" title="Rough estimate of the chat text, not an exact model count">
+              ≈ {roughTokens(activeSession.messages.map((m) => m.content)).toLocaleString()} tokens in this chat
+            </span>
+          )}
+        </div>
 
         <ReferenceChips
           chips={refsApi.chips}

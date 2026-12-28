@@ -6,6 +6,8 @@ import { UserHeader } from "./components/UserHeader";
 import { ApiKeyModal } from "./components/ApiKeyModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { UpdateCards } from "./components/UpdatePanel";
+import { CommandPalette } from "./components/CommandPalette";
+import { StudioSteps, StudioHome, StudioStep } from "./components/StudioSteps";
 import { TutorialGuideModal } from "./components/TutorialGuideModal";
 import { RenderingProgressBar } from "./components/RenderingProgressBar";
 import { TypedText } from "./components/TypedText";
@@ -82,6 +84,8 @@ export default function App() {
     setIsHistoryModalOpen,
     envKeyStatus,
     setIsSetupWizardOpen,
+    setIsTutorialModalOpen,
+    setCurrentTheme,
   } = useAuth();
 
   const theme = getThemeConfig(currentTheme);
@@ -99,6 +103,7 @@ export default function App() {
       setThumbnailTranscriptInput(text);
     }
     setActiveWorkspace("studio");
+    setStudioStep("all");
     showToast(
       `Loaded AI output into ${
         target === "script"
@@ -157,6 +162,7 @@ export default function App() {
     } catch {}
   }, [topicNiche]);
   const [transformation, setTransformation] = useState("urdu-roman");
+  const [studioStep, setStudioStep] = useState<StudioStep>("home");
   const [languageSearchQuery, setLanguageSearchQuery] = useState("");
   const [isLangDropdownOpen, setIsLangDropdownOpen] = useState(false);
   const [isCountryDropdownOpen, setIsCountryDropdownOpen] = useState(false);
@@ -947,6 +953,7 @@ export default function App() {
       });
       if (!res.ok) throw new Error(await readApiError(res, "Failed to generate script from topic."));
       const data = await res.json();
+      setStudioStep("all");
       setRawScript(typeof data.rawScript === "string" ? data.rawScript : "");
       if (data.modelUsed) setLastModelUsed(data.modelUsed);
     } catch (err: any) {
@@ -989,6 +996,7 @@ export default function App() {
         throw new Error(await readApiError(res, "Failed to extract transcript."));
       }
       const data = await res.json();
+      setStudioStep("all");
       setRawScript(typeof data.transcript === "string" ? data.transcript : "");
       setTranscriptNotice(data.reconstructed && typeof data.notice === "string" ? data.notice : null);
     } catch (err: any) {
@@ -1258,6 +1266,7 @@ export default function App() {
   const restoreFromHistory = (item: HistoryItem) => {
     const d: Record<string, any> = item.data || {};
     setActiveWorkspace("studio");
+    setStudioStep("all");
     setError(null);
     setSceneNotice(null);
     if (item.type === "script") {
@@ -1444,6 +1453,17 @@ export default function App() {
         canDismiss={true}
       />
       <SettingsModal isOpen={isSettingsModalOpen} onClose={() => setIsSettingsModalOpen(false)} />
+      <CommandPalette
+        light={theme.isLight}
+        commands={[
+          { id: "studio", label: "Go to Studio", words: "script storyboard", run: () => setActiveWorkspace("studio") },
+          { id: "chat", label: "Go to AI Workspace", words: "chat agent", run: () => setActiveWorkspace("chat") },
+          { id: "models", label: "Configure AI provider and local models", words: "api key engine gguf", run: () => setIsApiKeyModalOpen(true) },
+          { id: "settings", label: "Open Settings", words: "preferences updates", run: () => setIsSettingsModalOpen(true) },
+          { id: "theme", label: theme.isLight ? "Switch to Night mode" : "Switch to Day mode", words: "theme dark light", run: () => setCurrentTheme(theme.isLight ? "Night" : "Day") },
+          { id: "guide", label: "Open tutorial guide", words: "help manual", run: () => setIsTutorialModalOpen(true) },
+        ]}
+      />
       <UpdateCards colors={{ accent: theme.accentColor, text: theme.textColorCode, muted: theme.secondaryTextColorCode, card: theme.cardBgCode, border: theme.cardBorderCode }} />
       <TutorialGuideModal />
       <SetupWizard />
@@ -1458,14 +1478,14 @@ export default function App() {
         
         {/* UPPER HEADER */}
         <header
-          className="glass-panel p-4 sm:p-5 rounded-3xl border flex flex-col lg:flex-row items-center justify-between gap-4"
+          className="glass-panel px-4 py-2 rounded-2xl border flex flex-col lg:flex-row items-center justify-between gap-2"
           style={{
             borderColor: theme.accentColor,
             boxShadow: panelShadow
           }}
         >
           <div className="flex items-center gap-3.5">
-            <div className="h-12 w-12 rounded-2xl glass-card border flex items-center justify-center shadow-lg" style={{ borderColor: `${theme.accentColor}60`, color: theme.accentColor }}>
+            <div className="h-9 w-9 rounded-xl glass-card border flex items-center justify-center shadow-lg" style={{ borderColor: `${theme.accentColor}60`, color: theme.accentColor }}>
               <Sparkles className="h-6 w-6" />
             </div>
             <div>
@@ -1512,6 +1532,8 @@ export default function App() {
           </div>
         </header>
 
+        <StudioSteps step={studioStep} onStep={setStudioStep} color={theme.textColorCode} border={theme.cardBorderCode} accent={theme.accentColor} />
+
         {/* WORKSPACE ARRANGEMENT */}
         <div className="grid grid-cols-1 lg:grid-cols-[26%_minmax(0,1fr)] gap-5">
           
@@ -1530,6 +1552,10 @@ export default function App() {
             {/* TRANSFORMATION OPTIONS & MULTI-LANGUAGE ENGINE */}
             <LanguageDropdownCard isLangDropdownOpen={isLangDropdownOpen} languageSearchQuery={languageSearchQuery} panelShadow={panelShadow} setIsLangDropdownOpen={setIsLangDropdownOpen} setLanguageSearchQuery={setLanguageSearchQuery} setTransformation={setTransformation} theme={theme} transformation={transformation} />
 
+            <details className="space-y-5">
+              <summary className="cursor-pointer rounded-xl border px-4 py-3 text-xs font-bold uppercase tracking-widest" style={{ color: theme.textColorCode, borderColor: theme.cardBorderCode }}>
+                Advanced options
+              </summary>
             {/* TARGET AUDIENCE (8-TIER DEMOGRAPHIC ENGINE) */}
             <TargetAudienceCard isAudienceDropdownOpen={isAudienceDropdownOpen} panelShadow={panelShadow} setIsAudienceDropdownOpen={setIsAudienceDropdownOpen} setTargetAudience={setTargetAudience} targetAudience={targetAudience} theme={theme} />
 
@@ -1548,6 +1574,8 @@ export default function App() {
             {/* Added line right under the Custom Hook Input div */}
             <div className="border-b my-4" style={{ borderColor: `${theme.accentColor}20` }} />
 
+            </details>
+
             {/* MOVED: YouTube and social media growth strategist */}
             <YoutubeStrategistCard panelShadow={panelShadow} scrollToSection={scrollToSection} setToggleDescription={setToggleDescription} setToggleHashtags={setToggleHashtags} setToggleTags={setToggleTags} setToggleTimestamps={setToggleTimestamps} setToggleTitle={setToggleTitle} setYtVideoDuration={setYtVideoDuration} theme={theme} toggleDescription={toggleDescription} toggleHashtags={toggleHashtags} toggleTags={toggleTags} toggleTimestamps={toggleTimestamps} toggleTitle={toggleTitle} ytVideoDuration={ytVideoDuration} />
 
@@ -1559,6 +1587,24 @@ export default function App() {
           {/* RIGHT PANELS AREA (~74% width on desktop) */}
           <div className="min-w-0 space-y-5">
             
+            {studioStep === "home" && (
+              <StudioHome
+                color={theme.textColorCode} border={theme.cardBorderCode} accent={theme.accentColor}
+                onStart={(p) => {
+                  if (p) {
+                    setTutorialTone(p.tone);
+                    setTransformation(p.language);
+                    setScriptLengthType("word_count");
+                    setWordCount(p.words);
+                  }
+                  setStudioStep("input");
+                }}
+                onChat={() => setActiveWorkspace("chat")}
+                onModels={() => setIsApiKeyModalOpen(true)}
+              />
+            )}
+
+            <div className="space-y-5" hidden={studioStep !== "input" && studioStep !== "all"}>
             {/* INPUT SOURCE EXTRACTOR & GENERATOR TABS */}
             <div className="glass-card p-5 rounded-2xl backdrop-blur-none space-y-4 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b pb-3" style={{ borderColor: `${theme.accentColor}30` }}>
@@ -1907,6 +1953,8 @@ export default function App() {
               ]}
             />
 
+            </div>
+            <div className="space-y-5" hidden={studioStep !== "script" && studioStep !== "all"}>
             {/* SCRIPT WORKSPACE COLUMNS */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
               
@@ -2211,6 +2259,8 @@ export default function App() {
 
             </div>
 
+            </div>
+            <div className="space-y-5" hidden={studioStep !== "scenes" && studioStep !== "all"}>
             {/* CINEMATIC STORYBOARD & SCENE PROMPT CREATOR SECTION */}
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-6">
               
@@ -2627,6 +2677,8 @@ export default function App() {
               </div>
             </div>
 
+            </div>
+            <div className="space-y-5" hidden={studioStep !== "publish" && studioStep !== "all"}>
             {/* FULL-WIDTH SECOND WORKSPACE ARRANGEMENT */}
             <div className="space-y-5 mt-5">
                 
@@ -3620,6 +3672,8 @@ export default function App() {
                 </div>
 
               </div>
+
+            </div>
 
             {/* ERROR LOG PRESENTATION */}
             {error && (

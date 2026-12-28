@@ -43,6 +43,7 @@ export async function runScenarios({ page, baseUrl, step, expectedScenes }) {
 
   await step("app opens and shows the Studio (no setup wizard when a provider is configured)", async () => {
     await page.goto(baseUrl);
+    await page.getByRole("button", { name: "Show all" }).click(); // the Studio opens on Home
     await page.getByText("GENERATE SCRIPT", { exact: false }).first().waitFor({ timeout: 30000 });
     assert((await page.getByText("Quick setup").count()) === 0, "the setup wizard opened although a provider is configured");
     assert((await page.getByRole("button", { name: /history of saved scripts/i }).count()) === 1, "History button is missing");

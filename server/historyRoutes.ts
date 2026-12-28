@@ -1,4 +1,4 @@
-import {
+import { HISTORY_LIMITS,
   listHistory, getHistory, saveHistory, renameHistory, duplicateHistory, deleteHistory, clearHistory, HistoryError,
 } from "./historyStore.ts";
 
@@ -18,7 +18,7 @@ export function registerHistoryRoutes(app: AppLike, deps: { getDir: () => string
 
   app.get("/api/history", (_req, res) => {
     try {
-      res.json({ dir: deps.getDir(), items: listHistory(deps.getDir()) });
+      res.json({ dir: deps.getDir(), items: listHistory(deps.getDir()), max: HISTORY_LIMITS.maxItems });
     } catch (e) {
       fail(res, e);
     }

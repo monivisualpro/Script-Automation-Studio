@@ -113,7 +113,7 @@ app.use((_req, res, next) => {
       "default-src 'self'",
       // 'unsafe-eval' is only needed by the Vite dev server; the production build does not use it.
       `script-src 'self' 'unsafe-inline'${isProduction ? "" : " 'unsafe-eval'"}`,
-      "connect-src 'self' https://*.googleapis.com https://api.openai.com https://api.anthropic.com http://127.0.0.1:* http://localhost:*",
+      "connect-src 'self' https://*.googleapis.com https://api.openai.com https://api.anthropic.com https://en.wikipedia.org https://ur.wikipedia.org http://127.0.0.1:* http://localhost:*",
       "img-src 'self' data: blob:",
       "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
       "font-src 'self' https://fonts.gstatic.com data:",

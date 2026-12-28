@@ -59,11 +59,7 @@ export const UserHeader: React.FC = () => {
     >
       {/* Left Branding / Title */}
       <div className="flex items-center gap-3">
-        <img
-          src={theme.isLight ? "/LogoDay.svg" : "/LogoNight.svg"}
-          alt="Script Automation Studio Logo"
-          className="h-8 sm:h-9 w-auto object-contain cursor-pointer"
-        />
+        <span className="text-sm sm:text-base font-extrabold tracking-tight">Script Automation Studio</span>
       </div>
 
       {/* Center Workspace Mode Tabs */}
@@ -109,6 +105,16 @@ export const UserHeader: React.FC = () => {
 
       {/* Right Desktop Controls */}
       <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 relative">
+        <button
+          type="button"
+          onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
+          className={`px-3 py-2 min-h-[36px] rounded-2xl border text-xs font-mono font-bold cursor-pointer ${theme.isLight ? "bg-white text-[#111827] border-[#E2E5EB]" : "bg-[#181B23] text-white border-[#2A2F3A]"}`}
+          aria-label="Open command menu (Ctrl+K)"
+          aria-keyshortcuts="Control+K Meta+K"
+        >
+          Ctrl&nbsp;K
+        </button>
+
         {/* Day / Night Theme Toggle */}
         <button
           onClick={() => setCurrentTheme(theme.isLight ? "Night" : "Day")}
