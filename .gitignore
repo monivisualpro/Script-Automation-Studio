@@ -34,3 +34,6 @@ ms-playwright/
 # Your own data created inside the default Local Engine Folder (never commit these)
 local-engine/history/
 local-engine/skills/
+
+local-engine-cuda/
+.env

@@ -12,6 +12,8 @@ import {
   Clapperboard,
   MessageSquare,
 } from "lucide-react";
+import { Command } from "lucide-react";
+import { ResourcesButton } from "./ResourcesButton";
 
 export const UserHeader: React.FC = () => {
   const {
@@ -41,13 +43,6 @@ export const UserHeader: React.FC = () => {
   const hasBrowserKey = Boolean(activeProviderConfig.apiKey?.trim());
   const isLocalReady = activeProv === "local";
   const isConfigured = isLocalReady || hasBrowserKey || Boolean(envEntry?.configured);
-  const detailLabel = isLocalReady
-    ? "Local Engine"
-    : hasBrowserKey
-    ? "Local Key"
-    : envEntry?.masked
-    ? `.env: ${envEntry.masked}`
-    : "Setup Key / .env";
 
   return (
     <header
@@ -82,8 +77,7 @@ export const UserHeader: React.FC = () => {
           style={activeWorkspace === "studio" ? { backgroundColor: theme.accentColor } : undefined}
         >
           <Clapperboard className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden sm:inline">Automation Studio</span>
-          <span className="sm:hidden">Studio</span>
+          <span>Automation Studio</span>
         </button>
         <button
           type="button"
@@ -98,8 +92,7 @@ export const UserHeader: React.FC = () => {
           style={activeWorkspace === "chat" ? { backgroundColor: theme.secondaryAccentColor } : undefined}
         >
           <MessageSquare className="h-3.5 w-3.5 shrink-0" />
-          <span className="hidden sm:inline">AI Workspace</span>
-          <span className="sm:hidden">AI</span>
+          <span>AI Workspace</span>
         </button>
       </nav>
 
@@ -110,10 +103,16 @@ export const UserHeader: React.FC = () => {
           onClick={() => window.dispatchEvent(new Event("open-command-palette"))}
           className={`px-3 py-2 min-h-[36px] rounded-2xl border text-xs font-mono font-bold cursor-pointer ${theme.isLight ? "bg-white text-[#111827] border-[#E2E5EB]" : "bg-[#181B23] text-white border-[#2A2F3A]"}`}
           aria-label="Open command menu (Ctrl+K)"
+          title="Command menu (Ctrl+K)"
           aria-keyshortcuts="Control+K Meta+K"
         >
-          Ctrl&nbsp;K
+          <Command className="h-4 w-4" aria-hidden="true" />
         </button>
+
+        <ResourcesButton
+          colors={{ accent: theme.accentColor, text: theme.textColorCode, card: theme.cardBgCode, border: theme.cardBorderCode }}
+          buttonClass={`px-3 py-2 min-h-[36px] rounded-2xl border cursor-pointer ${theme.isLight ? "bg-white text-[#111827] border-[#E2E5EB]" : "bg-[#181B23] text-white border-[#2A2F3A]"}`}
+        />
 
         {/* Day / Night Theme Toggle */}
         <button
@@ -128,12 +127,10 @@ export const UserHeader: React.FC = () => {
           {theme.isLight ? (
             <>
               <Sun className="h-4 w-4" style={{ color: theme.accentColor }} />
-              <span className="text-xs font-mono font-bold hidden sm:inline text-[#111827]">Day ☀️</span>
             </>
           ) : (
             <>
               <Moon className="h-4 w-4" style={{ color: theme.secondaryAccentColor }} />
-              <span className="text-xs font-mono font-bold hidden sm:inline text-white">Night 🌙</span>
             </>
           )}
         </button>
@@ -150,7 +147,6 @@ export const UserHeader: React.FC = () => {
           title="Open your saved scripts and storyboards"
           aria-label="Open history of saved scripts and storyboards">
           <History className="h-4 w-4" style={{ color: theme.accentColor }} />
-          <span className="text-xs font-mono font-bold hidden sm:inline">History</span>
         </button>
 
         {/* Tutorials & Downloads Button */}
@@ -164,7 +160,6 @@ export const UserHeader: React.FC = () => {
           title="Open Tutorials, Controls Dictionary & Downloadable Guides"
          aria-label="Open Tutorials, Controls Dictionary & Downloadable Guides">
           <BookOpen className="h-4 w-4" style={{ color: theme.accentColor }} />
-          <span className="text-xs font-mono font-bold hidden sm:inline">Tutorials & Guides</span>
         </button>
 
         {/* Settings Button */}
@@ -178,7 +173,6 @@ export const UserHeader: React.FC = () => {
           title="Open Settings & Model Configuration"
          aria-label="Open Settings & Model Configuration">
           <Settings className="h-4 w-4" style={{ color: theme.secondaryAccentColor }} />
-          <span className="text-xs font-mono hidden lg:inline">Settings</span>
         </button>
 
         {/* Desktop AI Provider / Local Engine Button */}
@@ -192,17 +186,13 @@ export const UserHeader: React.FC = () => {
             color: theme.textColorCode,
             borderColor: isConfigured ? `${theme.secondaryAccentColor}99` : theme.accentColor,
           }}
-          title="Configure AI Provider, Local .env Key, or Built-In Local Engine"
+          title={`AI provider: ${activeProv.toUpperCase()} (click to configure)`}
          aria-label="Configure AI Provider, Local .env Key, or Built-In Local Engine">
           {isConfigured ? (
             <CheckCircle2 className="h-3.5 w-3.5" style={{ color: theme.secondaryAccentColor }} />
           ) : (
             <Key className="h-3.5 w-3.5" style={{ color: theme.accentColor }} />
           )}
-          <span className="font-bold hidden md:inline">{activeProv.toUpperCase()}</span>
-          <span className={`text-[10px] ${theme.isLight ? "text-[#4B5563]" : "text-[#9AA3B2]"}`}>
-            ({detailLabel})
-          </span>
         </button>
       </div>
     </header>

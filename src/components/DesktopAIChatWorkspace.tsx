@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from "react";
 import { branchBefore } from "../lib/branch";
 import { searchWikipedia } from "../lib/wikiSearch";
 import { loadMemory, memoryInstruction } from "../lib/memory";
+import { toolOn, TOOLS_EVENT, googleSafeUrl } from "../lib/chatTools";
 import { relevantParts, LONG_DOCUMENT } from "../lib/retrieve";
 import { CompareModels, CompareChoice } from "./CompareModels";
 import { loadPrompts, PROMPTS_EVENT, roughTokens } from "../lib/prompts";
@@ -11,6 +12,8 @@ import { RenderingProgressBar } from "./RenderingProgressBar";
 import {
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightOpen,
+  PanelRightClose,
   SquarePen,
   FolderPlus,
   Folder,
@@ -563,7 +566,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
     availableLocalModels,
     fetchAvailableModels,
     setIsApiKeyModalOpen,
-    setActiveWorkspace,
     currentTheme,
   } = useAuth();
 
@@ -1399,6 +1401,12 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
   const [onlyRelevant, setOnlyRelevant] = useState(false);
   const [comparing, setComparing] = useState(false);
+  const [, setToolsVersion] = useState(0);
+  useEffect(() => {
+    const redraw = () => setToolsVersion((v) => v + 1);
+    window.addEventListener(TOOLS_EVENT, redraw);
+    return () => window.removeEventListener(TOOLS_EVENT, redraw);
+  }, []);
   const askModel = async (choice: CompareChoice, prompt: string, signal: AbortSignal) => {
     const apiKey = activeProviderConfig.provider === choice.provider ? activeProviderConfig.apiKey?.trim() || "" : "";
     const res = await fetch("/api/chat", {
@@ -2516,6 +2524,18 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               </button>
             )}
 
+            <button
+              type="button"
+              onClick={() => af.setPanelOpen(!af.panelOpen)}
+              disabled={!af.selected && af.tabs.length === 0}
+              aria-pressed={af.panelOpen}
+              aria-label="Files and preview panel"
+              title={af.selected || af.tabs.length ? "Files and preview" : "Preview: choose a folder or get a file from the AI first"}
+              className="p-1.5 rounded-lg cursor-pointer disabled:opacity-40"
+              style={{ color: primaryText }}
+            >
+              {af.panelOpen ? <PanelRightClose className="h-4 w-4" /> : <PanelRightOpen className="h-4 w-4" />}
+            </button>
           </div>
         </div>
 
@@ -2568,14 +2588,6 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
                         : `${activeChoiceDisplay.category} · Cloud`}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setIsApiKeyModalOpen(true)}
-                    className="text-[11px] font-medium underline cursor-pointer"
-                    style={{ color: mutedText }}
-                  >
-                    Manage API Keys &amp; Local Engine
-                  </button>
                 </div>
 
                 {/* Flagship Workflow Starter Cards */}
@@ -3073,7 +3085,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
           onChange={handleAttachFile}
         />
 
-        {!af.selectedId && (
+        {!af.selectedId && toolOn("wiki") && (
           <button
             type="button"
             onClick={() => void handleWikiSearch()}
@@ -3100,9 +3112,16 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
               {prompts.map((p) => <option key={p.id} value={p.id} className="text-[#111827]">{p.title}</option>)}
             </select>
           )}
+          {toolOn("compare") && (
           <button type="button" onClick={() => setComparing(true)} disabled={!promptInput.trim() || unifiedModels.length < 2} title="Send the typed text to two models" className="min-h-[24px] px-2 font-bold underline cursor-pointer disabled:opacity-40">
             Compare models…
           </button>
+          )}
+          {toolOn("google") && (
+            <button type="button" disabled={!promptInput.trim()} title="Opens Google with SafeSearch in your browser. The typed text is sent to Google." onClick={() => window.open(googleSafeUrl(promptInput), "_blank", "noopener,noreferrer")} className="min-h-[24px] px-2 font-bold underline cursor-pointer disabled:opacity-40">
+              Google (SafeSearch)
+            </button>
+          )}
           {comparing && <CompareModels choices={unifiedModels} prompt={promptInput} ask={askModel} onClose={() => setComparing(false)} />}
           {attachedFileText && attachedFileText.content.length > LONG_DOCUMENT && (
             <label className="flex items-center gap-1 cursor-pointer" title="Keyword search inside the file. Leave off for summaries, or if your question uses different words or another language than the file.">
@@ -3187,6 +3206,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
 
         <textarea
           ref={promptRef}
+          title="Drag the bottom-right corner to make the box taller"
           rows={hasMessages ? 2 : 3}
           value={promptInput}
           onChange={(e) => {
@@ -3227,7 +3247,7 @@ export const DesktopAIChatWorkspace: React.FC<DesktopAIChatWorkspaceProps> = ({
             }
           }}
           placeholder={af.selected ? (af.mode === "agent" ? "Tell the agent what to do in this folder..." : "Ask about this folder or anything else...") : "Message AI Workspace (write any transcript, prompt, script, or paste images...)"}
-          className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] focus:outline-none resize-none leading-relaxed"
+          className="w-full bg-transparent px-4 pt-3.5 pb-2 text-[15px] focus:outline-none leading-relaxed chat-input resize-y min-h-[56px] max-h-[60vh]"
           style={{ color: primaryText }}
         />
 

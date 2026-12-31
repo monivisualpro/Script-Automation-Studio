@@ -62,7 +62,7 @@ export function useAgentFolders() {
   const [mode, setModeState] = useState<AgentMode>(() => (safeGet(LS_MODE) === "agent" ? "agent" : "chat"));
   // Self-working by default: file edits are applied without asking (every change can be undone, commands still ask).
   const [autoApply, setAutoApply] = useState<boolean>(() => safeGet(LS_AUTO) !== "0");
-  const [livePreview, setLivePreview] = useState<boolean>(() => safeGet(LS_LIVE) !== "0");
+  const [livePreview, setLivePreview] = useState<boolean>(true);
   const [banner, setBanner] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<string | null>(null);

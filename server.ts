@@ -39,6 +39,10 @@ import { pickFolderNative } from "./server/workspace.ts";
 import { buildSkillsBlockForChat } from "./server/skillsLibrary.ts";
 import { registerSkillsRoutes } from "./server/skillsRoutes.ts";
 import { extractDocumentText, DocumentError, MAX_DOCUMENT_BYTES } from "./server/documentText.ts";
+import { readResources, unloadModels } from "./server/resources.ts";
+import { nvidiaStatus, startNvidiaSetup } from "./server/nvidiaSetup.ts";
+import { getEngineRootDir } from "./server/localEngine.ts";
+import { runHealthCheck } from "./server/healthCheck.ts";
 import { registerHistoryRoutes } from "./server/historyRoutes.ts";
 import {
   detectBackend,
@@ -638,6 +642,47 @@ app.post("/api/local-engine/models-dir", (req, res) => {
 });
 
 // History of generated scripts and storyboards (see server/historyStore.ts)
+const setupDir = typeof __dirname !== "undefined" ? path.join(__dirname, "..") : process.cwd();
+app.get("/api/nvidia-setup", (_req, res) => res.json(nvidiaStatus()));
+app.post("/api/nvidia-setup", async (_req, res) => {
+  try {
+    if (process.platform !== "win32") return res.status(400).json({ error: "This setup is for Windows." });
+    await stopLocalEngine();
+    res.json(startNvidiaSetup(path.join(setupDir, "setup-nvidia.ps1"), getEngineRootDir()));
+  } catch (error) {
+    logSafeError("NVIDIA setup failed:", error);
+    res.status(500).json({ error: "The setup could not start." });
+  }
+});
+
+app.get("/api/resources", async (_req, res) => {
+  try {
+    res.json(await readResources());
+  } catch (error) {
+    logSafeError("Resources failed:", error);
+    res.status(500).json({ error: "Resource numbers are not available." });
+  }
+});
+
+app.post("/api/resources/unload", async (req, res) => {
+  try {
+    await unloadModels(req.body?.scope === "all" ? "all" : "vram");
+    res.json({ ok: true });
+  } catch (error) {
+    logSafeError("Unload failed:", error);
+    res.status(500).json({ error: "Could not unload." });
+  }
+});
+
+app.get("/api/health-check", async (_req, res) => {
+  try {
+    res.json({ items: await runHealthCheck() });
+  } catch (error) {
+    logSafeError("Health check failed:", error);
+    res.status(500).json({ error: "The check could not run." });
+  }
+});
+
 registerHistoryRoutes(app, { getDir: getHistoryDir, logError: logSafeError });
 
 // Skills library routes + service (see server/skillsRoutes.ts). `listSkills` feeds the chat prompt and the agent.

@@ -180,7 +180,7 @@ async function fetchManifest(source, { fetchFn, platform, arch, timeoutMs }) {
  * Asks both sources at once. Highest version wins; on a tie the primary. Never throws.
  * state: "available" | "up-to-date" | "conflict" | "error"
  */
-async function checkForUpdate({ current, platform, arch, fetchFn = fetch, timeoutMs = TIMEOUT_MS }) {
+async function checkForUpdate({ current, platform, arch, includePrerelease = false, fetchFn = fetch, timeoutMs = TIMEOUT_MS }) {
   if (!parseVersion(current)) return { state: "error", current, error: `This app has an invalid version number (${current}).` };
   const settled = await Promise.allSettled(SOURCES.map((s) => fetchManifest(s, { fetchFn, platform, arch, timeoutMs })));
   const good = [];
@@ -196,7 +196,7 @@ async function checkForUpdate({ current, platform, arch, fetchFn = fetch, timeou
   const { source, m } = good[0];
   const base = { current, latest: m.version, source, releaseDate: m.releaseDate, notes: m.notes, releasePage: m.releasePage, asset: null };
   // pre-releases are only offered to people who already run a pre-release
-  const wanted = !m.prerelease || parseVersion(current).pre.length > 0;
+  const wanted = !m.prerelease || includePrerelease || parseVersion(current).pre.length > 0;
   if (m.withdrawn || !wanted || compareVersions(m.version, current) <= 0) return { state: "up-to-date", ...base };
 
   const hashes = new Set(good.filter((g) => compareVersions(g.m.version, m.version) === 0 && g.m.asset?.sha256).map((g) => g.m.asset.sha256));

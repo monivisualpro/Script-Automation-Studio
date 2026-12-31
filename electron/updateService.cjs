@@ -33,6 +33,8 @@ function createUpdateService({ version, dataDir, platform = process.platform, ar
   const snapshot = () => ({
     ...state,
     autoDownload: saved.autoDownload !== false,
+    checkOnStart: saved.checkOnStart !== false,
+    prerelease: saved.prerelease === true,
     download: installer.status(),
     update: notice,
     laterVersion: dismissed,
@@ -76,7 +78,7 @@ function createUpdateService({ version, dataDir, platform = process.platform, ar
     running = (async () => {
       let result;
       try {
-        result = await check({ current: version, platform, arch });
+        result = await check({ current: version, platform, arch, includePrerelease: saved.prerelease === true });
       } catch (err) {
         result = { state: "error", current: version, error: err?.message || "The update check failed." };
       }
@@ -102,9 +104,9 @@ function createUpdateService({ version, dataDir, platform = process.platform, ar
   function start() {
     if (timers.length) return;
     const tick = setInterval(() => {
-      if (isDue()) run();
+      if (saved.checkOnStart !== false && isDue()) run();
     }, TICK_MS);
-    const first = setTimeout(run, STARTUP_DELAY_MS);
+    const first = setTimeout(() => saved.checkOnStart !== false && run(), STARTUP_DELAY_MS);
     tick.unref?.();
     first.unref?.();
     timers = [first, tick];
@@ -142,6 +144,16 @@ function createUpdateService({ version, dataDir, platform = process.platform, ar
     return snapshot();
   }
 
+  function setOption(option) {
+    const { name, on } = option || {};
+    if (name !== "checkOnStart" && name !== "prerelease") return snapshot();
+    saved[name] = on === true;
+    persist();
+    notify();
+    if (name === "prerelease") run();
+    return snapshot();
+  }
+
   function later() {
     const { state: now, version: downloading } = installer.status();
     const isReady = now === "ready";
@@ -150,7 +162,7 @@ function createUpdateService({ version, dataDir, platform = process.platform, ar
     return snapshot();
   }
 
-  return { check: run, isDue, start, stop, download, cancel, later, setAutoDownload, install: installer.install, status: snapshot };
+  return { check: run, isDue, start, stop, download, cancel, later, setAutoDownload, setOption, install: installer.install, status: snapshot };
 }
 
 /** Connects the service to the window (IPC) and returns the action behind Help > Check for Updates. */
@@ -182,6 +194,7 @@ function registerUpdates({ app, ipcMain, dialog, shell, getWindow, isOwnUrl, che
   ipcMain.handle("updates:download", guard(() => service.download()));
   ipcMain.handle("updates:cancel", guard(() => service.cancel()));
   ipcMain.handle("updates:install", guard(() => service.install()));
+  ipcMain.handle("updates:set-option", guard((option) => service.setOption(option)));
   ipcMain.handle("updates:later", guard(() => service.later()));
   ipcMain.handle("updates:set-auto-download", guard((on) => service.setAutoDownload(on)));
   ipcMain.handle("updates:set-busy", guard((busy) => {

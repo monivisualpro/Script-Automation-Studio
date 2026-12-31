@@ -10,6 +10,8 @@ export interface UpdateState {
   error?: string;
   detail?: string;
   autoDownload: boolean;
+  checkOnStart?: boolean;
+  prerelease?: boolean;
   laterVersion?: string;
   /** set only while a newer release is on offer */
   update?: {
@@ -31,6 +33,7 @@ export interface UpdateApi {
   install(): Promise<{ ok: boolean; error?: string }>;
   later(): Promise<unknown>;
   setAutoDownload(on: boolean): Promise<unknown>;
+  setOption?(name: "checkOnStart" | "prerelease", on: boolean): Promise<unknown>;
 }
 
 export interface UpdateColors {
@@ -155,14 +158,9 @@ export function UpdateSettingsView({ state, api, colors }: ViewProps) {
   const upToDate = state.state === "up-to-date" && !state.update && !state.checking;
   return (
     <div className="space-y-3 text-xs" style={{ color: colors.text }}>
-      <dl className="grid grid-cols-2 gap-y-1">
-        <dt style={{ color: colors.muted }}>Current version</dt>
-        <dd className="font-bold">{state.current}</dd>
-        <dt style={{ color: colors.muted }}>Last checked</dt>
-        <dd>{last}</dd>
-        <dt style={{ color: colors.muted }}>Source used</dt>
-        <dd>{source}</dd>
-      </dl>
+      <p style={{ color: colors.muted }}>Looks for a newer version. Nothing is installed until you click Install and restart.</p>
+      <p>You have version <strong>{state.current}</strong>.</p>
+      <p style={{ color: colors.muted }}>Last checked: {last} · Source: {source}</p>
       <button
         type="button"
         disabled={state.checking}
@@ -170,7 +168,7 @@ export function UpdateSettingsView({ state, api, colors }: ViewProps) {
         className="px-3 py-1.5 rounded-xl text-xs font-bold text-white cursor-pointer disabled:opacity-50"
         style={{ backgroundColor: colors.accent }}
       >
-        {state.checking ? "Checking…" : "Check now"}
+        {state.checking ? "Checking…" : "Check for updates"}
       </button>
       {upToDate && <p role="status">You are up to date.</p>}
       {state.state === "error" && !state.checking && (
@@ -183,6 +181,12 @@ export function UpdateSettingsView({ state, api, colors }: ViewProps) {
         <input type="checkbox" checked={state.autoDownload} onChange={(e) => void api.setAutoDownload(e.target.checked)} />
         <span>Download updates automatically</span>
       </label>
+      {([["checkOnStart", "Check quietly at startup and every 12 hours"], ["prerelease", "Also tell me about pre-release versions"]] as const).map(([name, label]) => (
+        <label key={name} className="flex items-center gap-2 cursor-pointer">
+          <input type="checkbox" checked={Boolean(state[name])} onChange={(e) => void api.setOption?.(name, e.target.checked)} />
+          <span>{label}</span>
+        </label>
+      ))}
       <UpdateCardView state={state} api={api} colors={colors} ignoreLater />
     </div>
   );

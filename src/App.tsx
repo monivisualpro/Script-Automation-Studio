@@ -7,7 +7,7 @@ import { ApiKeyModal } from "./components/ApiKeyModal";
 import { SettingsModal } from "./components/SettingsModal";
 import { UpdateCards } from "./components/UpdatePanel";
 import { CommandPalette } from "./components/CommandPalette";
-import { StudioSteps, StudioHome, StudioStep } from "./components/StudioSteps";
+import { StudioSteps, StudioStep } from "./components/StudioSteps";
 import { TutorialGuideModal } from "./components/TutorialGuideModal";
 import { RenderingProgressBar } from "./components/RenderingProgressBar";
 import { TypedText } from "./components/TypedText";
@@ -162,7 +162,7 @@ export default function App() {
     } catch {}
   }, [topicNiche]);
   const [transformation, setTransformation] = useState("urdu-roman");
-  const [studioStep, setStudioStep] = useState<StudioStep>("home");
+  const [studioStep, setStudioStep] = useState<StudioStep>("all");
   const [languageSearchQuery, setLanguageSearchQuery] = useState("");
   const [isLangDropdownOpen, setIsLangDropdownOpen] = useState(false);
   const [isCountryDropdownOpen, setIsCountryDropdownOpen] = useState(false);
@@ -1587,23 +1587,6 @@ export default function App() {
           {/* RIGHT PANELS AREA (~74% width on desktop) */}
           <div className="min-w-0 space-y-5">
             
-            {studioStep === "home" && (
-              <StudioHome
-                color={theme.textColorCode} border={theme.cardBorderCode} accent={theme.accentColor}
-                onStart={(p) => {
-                  if (p) {
-                    setTutorialTone(p.tone);
-                    setTransformation(p.language);
-                    setScriptLengthType("word_count");
-                    setWordCount(p.words);
-                  }
-                  setStudioStep("input");
-                }}
-                onChat={() => setActiveWorkspace("chat")}
-                onModels={() => setIsApiKeyModalOpen(true)}
-              />
-            )}
-
             <div className="space-y-5" hidden={studioStep !== "input" && studioStep !== "all"}>
             {/* INPUT SOURCE EXTRACTOR & GENERATOR TABS */}
             <div className="glass-card p-5 rounded-2xl backdrop-blur-none space-y-4 transition-all duration-300 border hover:border-white/30" style={{ backgroundColor: theme.cardBg, borderColor: theme.cardBorderCode, boxShadow: panelShadow }}>

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld("desktopApp", {
     install: () => ipcRenderer.invoke("updates:install"),
     later: () => ipcRenderer.invoke("updates:later"),
     setAutoDownload: (on) => ipcRenderer.invoke("updates:set-auto-download", on === true),
+    setOption: (name, on) => ipcRenderer.invoke("updates:set-option", { name, on: on === true }),
     setBusy: (busy) => ipcRenderer.invoke("updates:set-busy", busy === true),
     onState: (callback) => {
       const listener = (_event, state) => callback(state);

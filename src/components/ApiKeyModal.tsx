@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { NvidiaSetup } from "./NvidiaSetup";
 import { useAuth } from "../context/AuthContext";
 import { getThemeConfig } from "../lib/themeConfig";
 import {
@@ -33,6 +34,8 @@ import { estimateModelMemory, memoryVerdict, suggestContext, formatGb, type GpuI
 
 interface ApiKeyModalProps {
   isOpen: boolean;
+  /** shown as a tab inside Settings instead of its own window */
+  embedded?: boolean;
   onClose?: () => void;
   canDismiss?: boolean;
 }
@@ -107,7 +110,7 @@ interface LocalEngineStatus {
   qwenCatalog: QwenCatalogItem[];
 }
 
-export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => {
+export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose, embedded }) => {
   const {
     currentTheme,
     envKeyStatus,
@@ -253,7 +256,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
     }
   }, [showLogs, engineStatus?.logs]);
 
-  useEscapeToClose(isOpen, onClose);
+  useEscapeToClose(isOpen && !embedded, onClose);
 
   if (!isOpen) return null;
 
@@ -578,20 +581,20 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
   const mutedText = isLight ? "#333333" : "#CCCCCC";
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Configure AI provider"
-      className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto backdrop-blur-md ${
+    <div role={embedded ? undefined : "dialog"} aria-modal={embedded ? undefined : true} aria-label="Configure AI provider"
+      className={embedded ? "" : `fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto backdrop-blur-md ${
         isLight ? "bg-black/30" : "bg-black/85"
       }`}
     >
       <div
-        className={`w-full ${
+        className={embedded ? "w-full relative" : `w-full ${
           selectedProvider === "local" ? "max-w-2xl" : "max-w-xl"
         } rounded-3xl p-6 sm:p-8 relative my-auto border transition-all duration-300 ${
           isLight ? "border-[#E2E5EB] bg-[#FFFFFF] text-[#111827]" : "border-[#2A2F3A] bg-[#181B23] text-white"
         }`}
       >
         {/* Close / Cross (X) Button */}
-        {onClose && (
+        {onClose && !embedded && (
           <button
             type="button"
             onClick={onClose}
@@ -1544,13 +1547,7 @@ export const ApiKeyModal: React.FC<ApiKeyModalProps> = ({ isOpen, onClose }) => 
                             {verdict === "too-big" && !suggestion && (
                               <div style={{ color: mutedText }}>Choose a smaller model (for example a 7B Q4_K_M) or a smaller quantization.</div>
                             )}
-                            {gpu && /nvidia/i.test(gpu.name) && (
-                              <div style={{ color: mutedText }}>
-                                Tip: NVIDIA cards are usually faster with the CUDA build of llama.cpp. On the llama.cpp releases page download the
-                                {" "}<code className="font-mono">win-cuda</code> zip and the matching <code className="font-mono">cudart</code> zip and extract
-                                both into the <code className="font-mono">bin</code> folder.
-                              </div>
-                            )}
+                            <NvidiaSetup />
                           </div>
                         );
                       })()}

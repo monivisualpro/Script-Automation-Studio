@@ -13,8 +13,9 @@ import {
   Sliders,
 } from "lucide-react";
 import { useEscapeToClose } from "../lib/a11y";
-import { UpdateSettings } from "./UpdatePanel";
 import { SettingsExtras } from "./SettingsExtras";
+import { ApiKeyModal } from "./ApiKeyModal";
+import { Server } from "lucide-react";
 import { SlidersHorizontal, MessageSquare, Info } from "lucide-react";
 
 interface SettingsModalProps {
@@ -38,7 +39,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
   } = useAuth();
   const theme = getThemeConfig(currentTheme);
 
-  const [activeTab, setActiveTab] = useState<"models" | "api" | "updates" | "general" | "prompts" | "about">("general");
+  const [activeTab, setActiveTab] = useState<"models" | "api" | "general" | "prompts" | "about" | "engine">("general");
   const [localModels, setLocalModels] = useState<FeatureModelConfig>(modelSettings);
   const [savingModels, setSavingModels] = useState<boolean>(false);
   const [refreshingModels, setRefreshingModels] = useState<boolean>(false);
@@ -241,7 +242,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
     <div role="dialog" aria-modal="true" aria-label="Settings" className={`fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto backdrop-blur-md ${isLight ? "bg-black/30" : "bg-black/75"}`}>
 
       <div 
-        className="w-full max-w-2xl rounded-3xl p-6 sm:p-8 relative my-auto border transition-all duration-300" 
+        className="settings-window w-full max-w-2xl rounded-3xl p-6 sm:p-8 relative my-auto border transition-all duration-300" 
         style={{ 
           color: modalTextColor,
           backgroundColor: modalBg,
@@ -282,15 +283,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
         </div>
 
         {/* Tab Navigation */}
-        <div className="flex flex-wrap gap-1 rounded-2xl p-1.5 border mb-6 font-mono text-xs relative z-10" style={{ backgroundColor: isLight ? "#F0F1F5" : "#181B23", borderColor: isLight ? "#E2E5EB" : "#2A2F3A" }}>
-          {([["general", "General", SlidersHorizontal], ["prompts", "Prompts", MessageSquare], ["about", "About", Info]] as const).map(([id, label, Icon]) => (
+        <div className="settings-tabs flex flex-wrap gap-1 rounded-2xl p-1.5 border mb-6 font-mono text-xs relative z-10" style={{ backgroundColor: isLight ? "#F0F1F5" : "#181B23", borderColor: isLight ? "#E2E5EB" : "#2A2F3A" }}>
+          {([["general", "General", SlidersHorizontal, 1], ["engine", "AI & Engine", Server, 2], ["prompts", "Prompts", MessageSquare, 5], ["about", "About", Info, 6]] as const).map(([id, label, Icon, order]) => (
             <button
               key={id}
               type="button"
               aria-pressed={activeTab === id}
               onClick={() => { setActiveTab(id); setMessage(null); }}
               className="flex-1 py-2.5 px-3 rounded-full font-bold flex items-center justify-center gap-2 cursor-pointer"
-              style={{ backgroundColor: activeTab === id ? theme.accentColor : "transparent", color: activeTab === id ? "#FFFFFF" : modalTextColor }}
+              style={{ order, backgroundColor: activeTab === id ? theme.accentColor : "transparent", color: activeTab === id ? "#FFFFFF" : modalTextColor }}
             >
               <Icon className="h-4 w-4" aria-hidden="true" />
               <span>{label}</span>
@@ -300,6 +301,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             onClick={() => { setActiveTab("models"); setMessage(null); }}
             className="flex-1 py-2.5 rounded-full font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
             style={{
+              order: 3,
               backgroundColor: activeTab === "models" ? theme.accentColor : "transparent",
               color: activeTab === "models" ? "#FFFFFF" : modalTextColor,
               boxShadow: activeTab === "models" ? `0 4px 15px ${theme.accentColor}50` : "none"
@@ -312,6 +314,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             onClick={() => { setActiveTab("api"); setMessage(null); }}
             className="flex-1 py-2.5 rounded-full font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
             style={{
+              order: 4,
               backgroundColor: activeTab === "api" ? theme.accentColor : "transparent",
               color: activeTab === "api" ? "#FFFFFF" : modalTextColor,
               boxShadow: activeTab === "api" ? `0 4px 15px ${theme.accentColor}50` : "none"
@@ -320,20 +323,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
             <Key className="h-4 w-4" />
             <span>API &amp; Storage Settings</span>
           </button>
-          {(window as any).desktopApp?.updates && (
-            <button
-              onClick={() => { setActiveTab("updates"); setMessage(null); }}
-              className="flex-1 py-2.5 rounded-full font-bold transition-all flex items-center justify-center gap-2 cursor-pointer"
-              style={{
-                backgroundColor: activeTab === "updates" ? theme.accentColor : "transparent",
-                color: activeTab === "updates" ? "#FFFFFF" : modalTextColor,
-                boxShadow: activeTab === "updates" ? `0 4px 15px ${theme.accentColor}50` : "none"
-              }}
-            >
-              <RefreshCw className="h-4 w-4" />
-              <span>Updates</span>
-            </button>
-          )}
         </div>
 
         {/* Message Banner */}
@@ -401,11 +390,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
               {availableLocalModels.length > 0 && (
                 <div className="pt-2 border-t flex flex-col sm:flex-row sm:items-center gap-2" style={{ borderColor: isLight ? "rgba(0,0,0,0.1)" : "rgba(255,255,255,0.1)" }}>
                   <span className="text-[11px] font-bold shrink-0">Quick Apply Local Model:</span>
-                  <div className="flex items-center gap-2 flex-1">
+                  <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
                     <select
                       value={quickLocalModel}
                       onChange={(e) => setQuickLocalModel(e.target.value)}
-                      className="flex-1 border rounded-lg py-1.5 px-2.5 text-[11px] font-bold focus:outline-none cursor-pointer"
+                      className="flex-1 min-w-0 w-0 border rounded-lg py-1.5 px-2.5 text-[11px] font-bold focus:outline-none cursor-pointer"
                       style={{
                         backgroundColor: isLight ? "#ffffff" : "#181B23",
                         borderColor: isLight ? "rgba(0,0,0,0.18)" : `${theme.accentColor}60`,
@@ -615,9 +604,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({ isOpen, onClose })
           <SettingsExtras tab={activeTab} onClose={onClose} />
         )}
 
-        {activeTab === "updates" && (
-          <UpdateSettings colors={{ accent: theme.accentColor, text: theme.textColorCode, muted: theme.secondaryTextColorCode, card: theme.cardBgCode, border: theme.cardBorderCode }} />
-        )}
+        {activeTab === "engine" && <ApiKeyModal isOpen embedded onClose={onClose} />}
+
 
         {/* TAB 2: LOCAL API & DESKTOP STORAGE SETTINGS */}
         {activeTab === "api" && (

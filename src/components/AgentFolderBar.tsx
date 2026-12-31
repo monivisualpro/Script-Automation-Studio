@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Bot, Eye, FolderOpen, GitBranch, Link2, Loader2, MessageSquare, Settings, Trash2, Upload, X } from "lucide-react";
+import { AlertTriangle, Bot, FolderOpen, GitBranch, Link2, Loader2, MessageSquare, Settings, Trash2, Upload, X } from "lucide-react";
 import type { AgentFolders } from "../hooks/useAgentFolders";
 
 export interface FolderBarColors {
@@ -103,23 +103,6 @@ export const AgentFolderBar: React.FC<AgentFolderBarProps> = ({ af, colors, lock
           </div>
         )}
 
-        <div className="ml-auto flex items-center gap-3">
-          <label className="flex items-center gap-1.5 cursor-pointer" style={{ color: muted }} title="Show Markdown / HTML files in the side panel while the AI writes them">
-            <input type="checkbox" checked={af.livePreview} onChange={(e) => af.setLivePreview(e.target.checked)} />
-            Live preview
-          </label>
-          {(af.selected || af.tabs.length > 0) && (
-            <button
-              type="button"
-              onClick={() => af.setPanelOpen(!af.panelOpen)}
-              aria-pressed={af.panelOpen}
-              className="flex items-center gap-1 px-2 py-1 rounded-lg cursor-pointer font-semibold"
-              style={{ border: `1px solid ${af.panelOpen ? accent : border}`, color: af.panelOpen ? accent : text }}
-            >
-              <Eye className="h-3 w-3" /> Files &amp; preview{af.tabs.length > 0 ? ` (${af.tabs.length})` : ""}
-            </button>
-          )}
-        </div>
       </div>
 
 

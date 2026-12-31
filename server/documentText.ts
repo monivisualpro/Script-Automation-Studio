@@ -63,7 +63,9 @@ export async function extractPdfText(buf: Buffer): Promise<string> {
   if (!buf.subarray(0, 1024).includes("%PDF")) throw new DocumentError("Invalid PDF file (missing %PDF header).");
   let pdfjs: any;
   try {
-    pdfjs = await import("pdfjs-dist/legacy/build/pdf.mjs");
+    // a variable path keeps the type check independent of the library's type files
+    const library: string = "pdfjs-dist/legacy/build/pdf.mjs";
+    pdfjs = await import(library);
   } catch {
     throw new DocumentError("The PDF reader is not installed. Close the app, run \"npm install\" in the app folder, then start it again.", "unavailable");
   }

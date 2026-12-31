@@ -404,3 +404,11 @@ body.day-theme * {
   [role="dialog"] .overflow-y-auto.p-4,
   [role="dialog"] .overflow-y-auto.p-5 { padding: 1.75rem; }
 }
+
+/* Chat box: no outline around the text area (the caret shows focus); drag the corner to resize. */
+textarea.chat-input:focus,
+textarea.chat-input:focus-visible { outline: none; box-shadow: none; }
+
+/* Settings: every plain button and link-button has a visible border and light background. */
+.settings-window button:not([class*="bg-"]):not([style*="background"]),
+.settings-window section a { border: 1px solid rgba(129, 140, 248, 0.45); background: rgba(129, 140, 248, 0.12); border-radius: 0.75rem; }

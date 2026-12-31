@@ -35,5 +35,5 @@ test("conflict has no Download; Later hides only its own card; nothing to show i
 test("settings page", () => {
   const state = { ...base, state: "up-to-date", update: null, source: "live", lastCheckedAt: 1 };
   const html = renderToStaticMarkup(React.createElement(UpdateSettingsView, { state, api, colors }));
-  for (const text of ["0.0.0", "Last checked", "Cloudflare", "Check now", "Download updates automatically", "You are up to date"]) assert.ok(html.includes(text), text);
+  for (const text of ["0.0.0", "Last checked", "Cloudflare", "Check for updates", "Download updates automatically", "You are up to date"]) assert.ok(html.includes(text), text);
 });
