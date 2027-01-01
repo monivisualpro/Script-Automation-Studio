@@ -46,7 +46,7 @@ export const UserHeader: React.FC = () => {
 
   return (
     <header
-      className={`w-full border-b px-4 py-2.5 sm:px-6 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 sm:gap-4 select-none transition-colors duration-200 ${
+      className={`app-topbar w-full border-b px-4 py-2.5 sm:px-6 sticky top-0 z-40 flex flex-wrap items-center justify-between gap-2 sm:gap-4 select-none transition-colors duration-200 ${
         theme.isLight
           ? "bg-[#F0F1F5] border-[#E2E5EB] text-[#111827]"
           : "bg-[#11131A] border-[#2A2F3A] text-white"
@@ -54,7 +54,11 @@ export const UserHeader: React.FC = () => {
     >
       {/* Left Branding / Title */}
       <div className="flex items-center gap-3">
-        <span className="text-sm sm:text-base font-extrabold tracking-tight">Script Automation Studio</span>
+        <img src="/favicon.svg" alt="" width={36} height={36} className="h-9 w-9" />
+        <div className="min-w-0">
+          <h1 className="text-lg sm:text-2xl font-extrabold tracking-tight leading-tight">Script Automation Studio</h1>
+          <p className="hidden md:block text-xs font-mono opacity-70">Desktop Script Rephrasing, Storyboard Prompts &amp; Production Suite</p>
+        </div>
       </div>
 
       {/* Center Workspace Mode Tabs */}

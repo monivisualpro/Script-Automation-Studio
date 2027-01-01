@@ -56,11 +56,6 @@ import {
   MicOff,
   Calculator,
   Image,
-  Youtube,
-  Instagram,
-  Facebook,
-  Linkedin,
-  MessageCircle,
   PenLine,
   AudioLines,
   ScrollText,
@@ -1476,61 +1471,6 @@ export default function App() {
       ) : (
       <div className="relative z-10 w-full space-y-5">
         
-        {/* UPPER HEADER */}
-        <header
-          className="glass-panel px-4 py-2 rounded-2xl border flex flex-col lg:flex-row items-center justify-between gap-2"
-          style={{
-            borderColor: theme.accentColor,
-            boxShadow: panelShadow
-          }}
-        >
-          <div className="flex items-center gap-3.5">
-            <div className="h-9 w-9 rounded-xl glass-card border flex items-center justify-center shadow-lg" style={{ borderColor: `${theme.accentColor}60`, color: theme.accentColor }}>
-              <Sparkles className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl md:text-2xl font-display font-extrabold tracking-tight flex items-center gap-2" style={{ color: theme.textColorCode }}>
-                <span className="text-[28px] font-extrabold" style={{ fontSize: "28px", fontWeight: 800 }}>Script Automation Studio</span>
-              </h1>
-              <p className="text-xs text-gray-400 font-mono mt-0.5">
-                Desktop Script Rephrasing, Storyboard Prompts &amp; Production Suite
-              </p>
-            </div>
-          </div>
-
-          {/* Simple text block, right-aligned opposite to title, no border, no stroke, no url button */}
-          <div className="text-center lg:text-right space-y-1">
-            <p className="text-[10px] font-mono text-gray-400 uppercase tracking-widest">
-              Script Automation Architect
-            </p>
-            <p className="text-xs md:text-sm font-display font-bold tracking-wide" style={{ color: theme.textColorCode }}>
-              MUHAMMAD TEHSEEN IRSHAD
-            </p>
-            {/* Clickable Social Icons under Muhammad Tehseen Irshad */}
-            <div className="flex items-center justify-center lg:justify-end gap-3 pt-1">
-              <a href="https://www.youtube.com/@monivisualpro" target="_blank" rel="noopener noreferrer" title="YouTube" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <Youtube className="h-4 w-4" style={{ color: theme.iconColor }} />
-              </a>
-              <a href="https://www.instagram.com/monivisualpro" target="_blank" rel="noopener noreferrer" title="Instagram" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <Instagram className="h-4 w-4" style={{ color: theme.iconColor }} />
-              </a>
-              <a href="https://web.facebook.com/monivisualpro" target="_blank" rel="noopener noreferrer" title="Facebook" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <Facebook className="h-4 w-4" style={{ color: theme.iconColor }} />
-              </a>
-              <a href="https://www.tiktok.com/@monivisualpro" target="_blank" rel="noopener noreferrer" title="TikTok" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <svg className="h-4 w-4 fill-current" viewBox="0 0 24 24" style={{ color: theme.iconColor }}>
-                  <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z"/>
-                </svg>
-              </a>
-              <a href="https://wa.me/923036557989" target="_blank" rel="noopener noreferrer" title="WhatsApp" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <MessageCircle className="h-4 w-4" style={{ color: theme.iconColor }} />
-              </a>
-              <a href="https://www.linkedin.com/in/monivisualpro" target="_blank" rel="noopener noreferrer" title="LinkedIn" className="p-1.5 rounded-xl glass-button border hover:scale-110 transition-transform" style={{ borderColor: `${theme.accentColor}30` }}>
-                <Linkedin className="h-4 w-4" style={{ color: theme.iconColor }} />
-              </a>
-            </div>
-          </div>
-        </header>
 
         <StudioSteps step={studioStep} onStep={setStudioStep} color={theme.textColorCode} border={theme.cardBorderCode} accent={theme.accentColor} />
 
@@ -3695,9 +3635,9 @@ export default function App() {
 
         {/* BOTTOM ARCHITECT FOOTER */}
         <footer className="pt-6 border-t flex flex-col md:flex-row items-center justify-between text-[11px] font-mono text-gray-500 gap-3" style={{ borderColor: `${theme.accentColor}15` }}>
-          <p>© 2026 Script Automation Studio by <span className="font-semibold" style={{ color: theme.textColorCode }}>Muhammad Tehseen Irshad</span>. Built for viral YouTube & social media video rephrasing.</p>
+          <p>© {new Date().getFullYear()} Script Automation Studio by <span className="font-semibold" style={{ color: theme.textColorCode }}>Muhammad Tehseen Irshad</span>. Built for viral YouTube & social media video rephrasing.</p>
           <div className="flex items-center gap-3">
-            <span className="text-[10px] text-gray-500 font-mono">v3.4 Production Release</span>
+            <span className="text-[10px] text-gray-500 font-mono">v{__APP_VERSION__}</span>
             <p
               className="glass-panel tracking-widest font-semibold px-4 py-1.5 rounded-2xl border"
               style={{

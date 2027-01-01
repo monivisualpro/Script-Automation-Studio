@@ -17,7 +17,7 @@ export function SettingsExtras({ tab, onClose }: { tab: "general" | "prompts" | 
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
   const [error, setError] = useState("");
-  const version = useUpdates().state?.current || "shown in the desktop app";
+  const version = useUpdates().state?.current || __APP_VERSION__;
   const [memory, setMemory] = useState(() => loadMemory());
   const box = { borderColor: theme.cardBorderCode, color: theme.textColorCode };
   const button = "px-3 py-2 rounded-xl border text-xs font-bold cursor-pointer disabled:opacity-40";
@@ -127,6 +127,18 @@ export function SettingsExtras({ tab, onClose }: { tab: "general" | "prompts" | 
             <h3 className="text-base font-extrabold">Script Automation Studio</h3>
             <p>Version <strong>{version}</strong> · {(window as any).desktopApp?.platform || "browser"}</p>
             <p>Developed by <strong>Muhammad Tehseen Irshad</strong>, Moni Visual Pro</p>
+          </section>
+          <section className="rounded-2xl border p-4 space-y-2" style={box}>
+            <p className="text-xs uppercase tracking-widest opacity-70">Script Automation Architect</p>
+            <h3 className="font-bold">Muhammad Tehseen Irshad</h3>
+            <div className="flex flex-wrap gap-2">
+              <a className={button} style={box} href="https://www.youtube.com/@monivisualpro" target="_blank" rel="noopener noreferrer">YouTube ↗</a>
+              <a className={button} style={box} href="https://www.instagram.com/monivisualpro" target="_blank" rel="noopener noreferrer">Instagram ↗</a>
+              <a className={button} style={box} href="https://web.facebook.com/monivisualpro" target="_blank" rel="noopener noreferrer">Facebook ↗</a>
+              <a className={button} style={box} href="https://www.tiktok.com/@monivisualpro" target="_blank" rel="noopener noreferrer">TikTok ↗</a>
+              <a className={button} style={box} href="https://wa.me/923036557989" target="_blank" rel="noopener noreferrer">WhatsApp ↗</a>
+              <a className={button} style={box} href="https://www.linkedin.com/in/monivisualpro" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a>
+            </div>
           </section>
           <section className="rounded-2xl border p-4 space-y-1" style={box}>
             <h3 className="font-bold">About Moni Visual Pro</h3>

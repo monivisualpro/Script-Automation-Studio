@@ -412,3 +412,6 @@ textarea.chat-input:focus-visible { outline: none; box-shadow: none; }
 /* Settings: every plain button and link-button has a visible border and light background. */
 .settings-window button:not([class*="bg-"]):not([style*="background"]),
 .settings-window section a { border: 1px solid rgba(129, 140, 248, 0.45); background: rgba(129, 140, 248, 0.12); border-radius: 0.75rem; }
+
+/* Top bar icons are white in Night mode (white would be invisible on the light Day bar). */
+body.night-theme .app-topbar button svg { color: #FFFFFF !important; }
