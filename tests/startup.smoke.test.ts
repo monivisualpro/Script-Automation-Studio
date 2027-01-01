@@ -111,7 +111,7 @@ test("real history routes work inside the real server (save, list, open, reject 
 });
 
 test("key protection: status route works; on a system without a backend, protecting is refused politely", () => {
-  const { result, all } = startServer();
+  const { result, all } = startServer({ SECURE_KEYS: "off" });
   assert.ok(result, all.slice(0, 500));
   assert.equal(result.kp.status, 200);
   assert.equal(result.kp.body.available, false); // Linux CI: no Windows DPAPI / Electron keychain
@@ -121,7 +121,7 @@ test("key protection: status route works; on a system without a backend, protect
 });
 
 test("a protected key that cannot be unlocked on this machine does not crash start-up and is never used", () => {
-  const { result, all } = startServer({ GEMINI_API_KEY: "enc:v1:dpapi:" + "ab".repeat(40) });
+  const { result, all } = startServer({ GEMINI_API_KEY: "enc:v1:dpapi:" + "ab".repeat(40), SECURE_KEYS: "off" });
   assert.ok(result && result.started, all.slice(0, 500));
   assert.match(all, /Could not unlock GEMINI_API_KEY/);
 });
