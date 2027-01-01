@@ -34,17 +34,17 @@ On first start choose one AI option: a cloud API key or a local model.
 
 **NVIDIA cards (Windows):** install the latest driver, then press **Download NVIDIA environment** in Settings > AI & Engine, or run `setup-nvidia.bat`.
 
-## Build installers
+## Downloads and builds
 
-Run each on its own operating system; files appear in `release/`.
+| System | Files (x64 and arm64) |
+| --- | --- |
+| Windows | `Setup .exe`, `Portable .exe`, portable `.zip` |
+| macOS (x64 = Intel, arm64 = Apple Silicon) | `.dmg`, `.zip` |
+| Linux | `.AppImage`, `.deb`, `.zip`, `.tar.gz` |
 
-```bash
-npm run dist:win
-npm run dist:mac
-npm run dist:linux
-```
+32-bit (x86) is not available: Electron no longer supports it. macOS builds are unsigned.
 
-macOS builds are unsigned.
+To build on your own computer, run on each system: `npm run dist:win`, `npm run dist:mac` or `npm run dist:linux`.
 
 ## Development
 
@@ -58,9 +58,11 @@ npm run build
 
 ## Publishing a release
 
-1. Set `version` in `package.json`, commit, and tag `v<version>`.
-2. Build the installers and attach them to a GitHub Release for the tag.
-3. Approve the version in the update admin panel. Its software ID must match `SOFTWARE_ID` in `electron/updates.cjs`.
+1. Set `version` in `package.json` and commit.
+2. `git tag v<version>` then `git push origin main --tags`.
+3. GitHub Actions builds every system and creates a **draft** release with all files and `SHA256SUMS.txt`.
+4. Check the draft on GitHub and press **Publish**.
+5. Approve the version in the update admin panel. Its software ID must match `SOFTWARE_ID` in `electron/updates.cjs`.
 
 ## Privacy and security
 

@@ -1,0 +1,7 @@
+# Groups the automatically generated release notes
+changelog:
+  categories:
+    - title: Dependencies
+      labels: [dependencies]
+    - title: Changes
+      labels: ["*"]

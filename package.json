@@ -68,17 +68,27 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "portable",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
           ]
         }
       ],
-      "icon": "build-resources/icon.ico"
+      "icon": "build-resources/icon.ico",
+      "artifactName": "Script-Automation-Studio-${version}-win-${arch}-portable.${ext}"
     },
     "nsis": {
       "oneClick": false,
@@ -86,10 +96,12 @@
       "perMachine": false,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "artifactName": "Script-Automation-Studio-Setup-${version}-win-${arch}.${ext}"
+      "artifactName": "Script-Automation-Studio-Setup-${version}-win-${arch}.${ext}",
+      "buildUniversalInstaller": false
     },
     "portable": {
-      "artifactName": "Script-Automation-Studio-Portable-${version}-win-${arch}.${ext}"
+      "artifactName": "Script-Automation-Studio-Portable-${version}-win-${arch}.${ext}",
+      "buildUniversalInstaller": false
     },
     "mac": {
       "category": "public.app-category.video",
@@ -101,15 +113,15 @@
         {
           "target": "dmg",
           "arch": [
-            "arm64",
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
-          "target": "tar.gz",
+          "target": "zip",
           "arch": [
-            "arm64",
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -125,21 +137,31 @@
       "syncDesktopName": true,
       "target": [
         {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
           "target": "AppImage",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
-          "target": "tar.xz",
+          "target": "deb",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64",
+            "arm64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64",
+            "arm64"
           ]
         }
       ],
